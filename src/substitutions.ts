@@ -1388,7 +1388,7 @@ export const EMOJIS: Array<[string, string]> = [
   ["\u265c", "r"], // black chess rook (♜)
   ["\u265d", "b"], // black chess bishop (♝)
   ["\u265e", "n"], // black chess knight (♞)
-  ["\u2661", "H"], // white heart suit (♡)
+  ["\u2661", "<3"], // white heart suit (♡)
   ["\u2662", "D"], // white diamond suit (♢)
   ["\u2664", "S"], // white spade suit (♤)
   ["\u2667", "C"], // white club suit (♧)

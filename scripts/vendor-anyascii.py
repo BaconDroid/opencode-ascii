@@ -84,7 +84,7 @@ TABLE = ROOT / "vendor" / "anyascii" / "table-0.3.3-subset.tsv"
 OUTPUT = ROOT / "src" / "substitutions.ts"
 
 PINNED_TAG = "0.3.3"
-PINNED_SHA256 = "8434affee4afc13ecbafae8fccbb0885351eeb34f990693944bc674ee8e221e0"
+PINNED_SHA256 = "f6343c69780484bb93ec90a29c3fa6105ff2d709f3388deaa34b04e23f7b3b0c"
 FULL_TABLE_SHA256 = "63d405125a149ed646b6f932be96414e2db4b9ff5c3cb1fac49f6386a6fb1fa9"
 FULL_TABLE_ROWS = 123799
 

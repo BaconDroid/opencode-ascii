@@ -195,7 +195,7 @@ model-visible `read` result).
 
 ## Substitution reference
 
-1712 entries across thirteen Unicode blocks in six categories, every value the AnyAscii 0.3.3 replacement verbatim except the `:shortcode:` labels, which are dropped wholesale. Each category can be disabled independently; see [Configuration](#configuration). The tables below are exhaustive — every row is a substitution the plugin applies. For provenance and the exclusion rules, see [Table sourcing (AnyAscii)](#table-sourcing-anyascii).
+1712 entries across thirteen Unicode blocks in six categories, every value the AnyAscii 0.3.3 replacement verbatim except the `:shortcode:` labels, which are dropped wholesale, and U+2661 (white heart suit), which this fork maps to `<3` so a heart does not become the letter `H`. Each category can be disabled independently; see [Configuration](#configuration). The tables below are exhaustive - every row is a substitution the plugin applies. For provenance and the exclusion rules, see [Table sourcing (AnyAscii)](#table-sourcing-anyascii).
 
 ### Punctuation (172)
 
@@ -289,13 +289,16 @@ See [`src/substitutions.ts`](src/substitutions.ts) for the full list.
 ### Table sourcing (AnyAscii)
 
 [AnyAscii](https://github.com/anyascii/anyascii) tag **0.3.3** is the source of
-**every substitution value** in the six tables above — WHOLESALE, not a curated
+**every substitution value** in the six tables above - WHOLESALE, not a curated
 subset. All 1712 entries are the AnyAscii 0.3.3 replacement verbatim, across the
 13 Unicode blocks the plugin already touched, after every Discord-style
-`:shortcode:` target was dropped. Reproduce with
+`:shortcode:` target was dropped, except one local override: U+2661 maps to
+`<3` instead of AnyAscii's `H`. Reproduce with
 `python3 scripts/vendor-anyascii.py` (or verify with `--check`); the vendored
 reference is `vendor/anyascii/table-0.3.3-subset.tsv`, one AnyAscii row per
-mapped codepoint, and `--check` recoups every table value against it.
+mapped codepoint, and `--check` recoups every table value against it. After a
+re-vendor, re-apply the U+2661 override in the tables, the subset TSV, and
+`scripts/vendor-anyascii.py` if the pin covers that row.
 
 > **Re-vendoring note.** The subset is *not* a straight slice of upstream: it is
 > upstream filtered through the exclusion rules in
