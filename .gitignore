@@ -145,3 +145,7 @@ out
 vite.config.js.timestamp-*
 vite.config.ts.timestamp-*
 .vite/
+
+# PR-Agent local-only files - never commit, never PR upstream
+.pr_agent.toml
+.github/workflows/pr-agent.yml
