@@ -21,7 +21,8 @@
     "test": "tsc -p tsconfig.test.json && vitest run",
     "test:watch": "vitest",
     "verify": "tsc && tsc -p tsconfig.test.json && git diff --exit-code -- dist && vitest run",
-    "prepublishOnly": "npm run build"
+    "prepublishOnly": "npm run build",
+    "bench": "npm run build --silent && bun bench/bench.mjs"
   },
   "devDependencies": {
     "typescript": "^5",

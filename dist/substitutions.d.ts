@@ -30,8 +30,8 @@ export declare function buildSubstitutions(config?: SubstitutionConfig): Array<[
 /**
  * Compile every active key into one global character class of coalesced ranges.
  * A class compiles to a V8 range table; an alternation of thousands of entries
- * drops V8 to the interpreter (measured at 1712 entries: 648 ms vs 0.5 ms per
- * 100 KB of matching text). Ranges may cover unmapped codepoints, which
+ * drops V8 to the interpreter (`npm run bench` measures both shapes). Ranges
+ * may cover unmapped codepoints, which
  * `applySubstitutions` passes through unchanged. An empty set yields `[]`,
  * which never matches.
  */
@@ -46,9 +46,13 @@ export declare const CATEGORY_BLOCKS: Record<SubstitutionCategory, ReadonlyArray
 type Bounds = readonly [number, number];
 export declare const KEEP_RANGES: Bounds[];
 /**
- * Remove every character outside the allowlist above. Nothing is folded:
- * fullwidth/halfwidth forms (U+FF00-U+FFEF) are out of scope and are deleted.
- * Applied after substitutions, so curated characters are already ASCII.
+ * Remove every character outside the keep-set: the 13 merged ranges of
+ * `KEEP_RANGES` (punctuation + latinExtensions + the Latin base U+0000-U+036F).
+ * A codepoint inside those ranges survives even without a table row; anything
+ * outside is deleted. This function only deletes, it never folds - Halfwidth and
+ * Fullwidth Forms U+FF00-U+FFEF is a latinExtensions block, so it is kept and
+ * mapped by the table, not folded here. Applied after substitutions, so curated
+ * characters are already ASCII.
  */
 export declare function stripNonLatinChars(text: string): string;
 export {};

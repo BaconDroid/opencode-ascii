@@ -427,14 +427,28 @@ describe("pipeline", () => {
     expect(run("a\u1EC1b")).toBe("aeb"); // latinExtensions
   });
 
-  it("deletes unmapped and over-long rows in the non-kept blocks", () => {
-    expect(run("\u{1F680}\u{1F525}\u2705\u{1F600}")).toBe("");
-    expect(run("check \u2713")).toBe("check "); // emojis off by default: deleted
-    // U+2BC9 (Miscellaneous Symbols and Arrows) lost `Neptune` to R2; its
-    // block is an arrows block, so the strip deletes it.
+  it("deletes row-less and over-long emoji with the category switched on", () => {
+    // With emojis on, the absence of a row is what decides: these targets are
+    // all :shortcode: labels or longer than the 4-char cap, so the strip deletes
+    // them even though the table is active.
+    const on = { emojis: true };
+    expect(run("\u{1F680}\u{1F525}\u2705\u{1F600}", on)).toBe("");
+    expect(run("\u263f", on)).toBe(""); // Mercury, dropped by the 4-char cap
+    expect(run("\u2705\uFE0F", on)).toBe(""); // Dingbats :shortcode: + selector
+    // U+2BC9 lost `Neptune` to the cap too; its block is arrows, not kept.
     expect(run("\u2bc9")).toBe("");
-    expect(run("\u263f")).toBe(""); // Mercury dropped by R2, Miscellaneous Symbols
-    expect(run("\u2705\uFE0F")).toBe(""); // Dingbats + variation selector
+    // A row that does exist maps and therefore survives as ASCII.
+    expect(run("check \u2713", on)).toBe("check v");
+  });
+
+  it("keeps a keep-family codepoint raw when its category is off", () => {
+    // U+2014 sits in a punctuation block, so with punctuation off it is
+    // unmapped but still inside KEEP: it survives raw.
+    expect(run("a\u2014b", { punctuation: false })).toBe("a\u2014b");
+    // Box Drawing is not a keep block; with frames off U+2500 is unmapped and
+    // the strip deletes it.
+    expect(run("a\u2500b", { frames: false })).toBe("ab");
+    expect(stripNonLatinChars("a\u2500b")).toBe("ab");
   });
 
   it("isolates each category flag", () => {

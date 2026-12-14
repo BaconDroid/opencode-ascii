@@ -57,6 +57,13 @@ Seven of the nine substitution categories are **on by default**: `punctuation`,
 `math` and `emojis` are **off by default** - they are the two largest tables and
 their glyphs are rarely prose - and can be switched on per option.
 
+A category flag never changes the keep-set. A keep-family category
+(`punctuation`, `latinExtensions`) only stops *translating* when switched off -
+its codepoints are still in the allowlist and pass through raw - while a
+translate-or-delete category (`symbols`, `frames`, `shapes`, `arrows`, `math`,
+`emojis`, `technical`) only translates the codepoints it has rows for; the rest
+stay outside the allowlist and are deleted whether the category is on or off.
+
 ```json
 {
   "$schema": "https://opencode.ai/config.json",
@@ -87,7 +94,7 @@ their glyphs are rarely prose - and can be switched on per option.
 | `emojis`      | boolean | `false` | Emoji and symbols → ASCII (`✓` → `v`, `☐` → `#`; 1213 entries) |
 | `technical`   | boolean | `true`  | Miscellaneous Technical symbols such as the command and option keys (238 entries) |
 | `latinExtensions` | boolean | `true` | Latin-1 symbols, Phonetic Extensions, Latin Extended Additional/C/D/E/F/G, ligatures, Halfwidth/Fullwidth Forms (1157 entries) |
-| `stripNonLatin` | boolean | `false` | Strip non-Latin-script characters from AI text (model-visible transcript) and tool results (never written back to files) |
+| `stripNonLatin` | boolean | `false` | Strip everything outside the keep-set (13 ranges) from AI text and tool results; never written back to files |
 
 **Defaults and the strip.** With the defaults, a `math` or `emojis` character
 has no table row and its block is outside the keep-set, so `stripNonLatin`
@@ -96,11 +103,15 @@ has no table row and its block is outside the keep-set, so `stripNonLatin`
 `emojis` is switched on. The same pair with both categories on is mapped, and
 the character survives as ASCII.
 
-The default compiles in about 0.2 ms instead of 1.4 ms, but it is not faster to
-run: a sparser substitution class is more expensive per character to scan, and
-measured on prose the default comes out about 24 % slower per request, not
-faster. The reason for the default is table size and opt-in, not speed - if you
-want the fastest path and the extra mappings, switch both categories on.
+The reason for the default is table size and opt-in, not raw speed. Run
+`npm run bench` for current figures: it prints compile time and ms per 100 KB
+for pure ASCII, French prose and symbol-heavy text, for the default
+configuration and for `{math: true, emojis: true}`. The bench loads the built
+`dist/index.js`, so it needs bun (whose resolver accepts the extensionless import
+the host's bundler emits). An example run on the development machine: default
+compile ~0.2 ms against ~0.5 ms with both categories on, pure ASCII under
+0.1 ms/100 KB either way (the ASCII fast path returns such input unscanned),
+French prose ~0.10 ms/100 KB, symbol-heavy text ~1.9 ms/100 KB by default.
 
 ### stripNonLatin
 
@@ -118,7 +129,7 @@ substitute (punctuation/frames/shapes/arrows/math/emojis/latinExtensions)  ->  s
 
 **That order is load-bearing.** The strip **only ever deletes** — it never
 rewrites a character into another one. Turning `—` into `-` or `✓` into `v` is
-the sole job of the seven tables, which run first. So in the real pipeline a mapped
+the sole job of the nine tables (seven on by default), which run first. So in the real pipeline a mapped
 em dash is already `-` and a mapped emoji is already ASCII when the strip sees
 the text, and nothing the tables produce can be caught by it. Only what
 substitution did not recognise reaches the strip, and there it is passed through
@@ -238,22 +249,35 @@ model-visible `read` result).
 
 ## Substitution reference
 
-6596 entries across sixty-four Unicode blocks in nine categories, every value the AnyAscii 0.3.3 replacement verbatim except targets longer than 4 characters and the `:shortcode:` labels, which are dropped wholesale, and U+2661 (white heart suit), which this fork maps to `<3` so a heart does not become the letter `H`. Each category can be disabled independently; see [Configuration](#configuration). The tables below are exhaustive - every row is a substitution the plugin applies. For provenance and the exclusion rules, see [Table sourcing (AnyAscii)](#table-sourcing-anyascii).
+6596 rows across 64 Unicode blocks in nine categories - the seven default-on
+tables plus `math` and `emojis`. Every value is the AnyAscii 0.3.3 replacement
+verbatim, except targets longer than 4 characters and the `:shortcode:` labels
+(dropped wholesale) and U+2661 (white heart suit), which this fork maps to `<3`
+so a heart does not become the letter `H`. Each category can be disabled
+independently; see [Configuration](#configuration).
 
-### Punctuation (258)
+The rows are not copied into this document: the authority is
+[`src/substitutions.ts`](src/substitutions.ts), which holds every
+`[unicode, ascii]` pair grouped by Unicode block, and `python3
+scripts/vendor-anyascii.py --check` proves each value against the pinned
+subset. The block inventory per category is in
+[Category placement](#category-placement-follows-a-block-map); `symbols` and
+`latinExtensions` also carry a per-block row count below.
 
-| Unicode | Character | ASCII |
-|---------|-----------|-------|
-| U+2014  | — | `-` |
-| U+2013  | – | `-` |
-| U+2026  | … | `...` |
-| U+201C  | “ | '"' |
-| U+201D  | ” | '"' |
-| U+2018  | ‘ | "'" |
-| U+2019  | ’ | "'" |
-| U+00AB  | « | `<<` |
-| U+00BB  | » | `>>` |
-| U+2022  | • | `*` |
+| Category | Blocks | Rows | Default |
+|----------|--------|------|---------|
+| `punctuation` | 5 | 258 | on |
+| `symbols` | 5 | 325 | on |
+| `frames` | 1 | 128 | on |
+| `shapes` | 4 | 459 | on |
+| `arrows` | 5 | 642 | on |
+| `math` | 16 | 2176 | off |
+| `emojis` | 15 | 1213 | off |
+| `technical` | 1 | 238 | on |
+| `latinExtensions` | 12 | 1157 | on |
+
+Symbols and Latin extensions are covered block by block because their blocks
+are the ones a reader is most likely to want to locate:
 
 ### Symbols (325)
 
@@ -271,113 +295,15 @@ prose, so U+20BC MANAT SIGN (no row) is removed rather than passed through.
 | Optical Character Recognition | U+2440-U+245F | 11 |
 | Enclosed Alphanumerics | U+2460-U+24FF | 160 |
 
-| Unicode | Character | ASCII |
-|---------|-----------|-------|
-| U+20AC  | EUR | `EUR` |
-| U+2139  | i | `i` |
-| U+2122  | TM | `TM` |
-| U+2400  | NUL | `NUL` |
-| U+2460  | 1 | `1` |
-
-
-### Frames (128)
-
-| Unicode | Character | ASCII |
-|---------|-----------|-------|
-| U+2500  | ─ | `-` |
-| U+2502  | │ | `|` |
-| U+250C  | ┌ | `+` |
-| U+2518  | ┘ | `+` |
-| U+251C  | ├ | `+` |
-| U+253C  | ┼ | `+` |
-| U+2501  | ━ | `-` |
-| U+2503  | ┃ | `|` |
-| U+2550  | ═ | `-` |
-| U+2551  | ║ | `|` |
-
-### Shapes (459)
-
-| Unicode | Character | ASCII |
-|---------|-----------|-------|
-| U+25CF  | ● | `*` |
-| U+25CB  | ○ | `*` |
-| U+25A0  | ■ | `#` |
-| U+25A1  | □ | `#` |
-| U+25C6  | ◆ | `*` |
-| U+25C7  | ◇ | `*` |
-| U+25E2  | ◢ | `/` |
-| U+25E3  | ◣ | `\` |
-
-### Arrows (642)
-
-| Unicode | Character | ASCII |
-|---------|-----------|-------|
-| U+2192  | → | `>` |
-| U+2190  | ← | `<` |
-| U+2191  | ↑ | `^` |
-| U+2193  | ↓ | `v` |
-| U+21D2  | ⇒ | `>` |
-| U+21D0  | ⇐ | `<` |
-| U+21D4  | ⇔ | `-` |
-| U+21C4  | ⇄ | `=` |
-
-### Math operators (2176)
-
-| Unicode | Character | ASCII |
-|---------|-----------|-------|
-| U+2260  | ≠ | `=` |
-| U+2264  | ≤ | `<=` |
-| U+2265  | ≥ | `>=` |
-| U+00D7  | × | `*` |
-| U+00F7  | ÷ | `/` |
-| U+00B1  | ± | `+-` |
-| U+2212  | − | `-` |
-| U+221E  | ∞ | `inf` |
-| U+2248  | ≈ | `~` |
-| U+221A  | √ | `sqrt` |
-
-### Emojis (1213)
-
-| Unicode | Character | ASCII |
-|---------|-----------|-------|
-| U+2713  | ✓ | `v` |
-| U+2139  | ℹ | `i` |
-| U+2605  | ★ | `*` |
-| U+2606  | ☆ | `*` |
-| U+2610  | ☐ | `#` |
-| U+2612  | ☒ | `x` |
-| U+2318  | ⌘ | `#` |
-
-and many more! Any symbol or emoji whose only AnyAscii value was a
-Discord-style `:shortcode:` label (`🚀`, `🔥`, `✅`, `👍`, …) is **not** in the
-tables at all — see [Table sourcing (AnyAscii)](#table-sourcing-anyascii).
-
-See [`src/substitutions.ts`](src/substitutions.ts) for the full list.
-
-### Technical (238)
-
-Miscellaneous Technical, carved out of `emojis`. It inherits the emoji
-behaviour: translate-or-delete, so a codepoint here without a row is deleted
-by the strip.
-
-| Unicode | Character | ASCII |
-|---------|-----------|-------|
-| U+2325  | * | `*` |
-| U+2326  | > | `>` |
-| U+2327  | x | `x` |
-| U+2318  | # | `#` |
-| U+23CE  | < | `<` |
-
-
 ### latinExtensions (1157)
 
-Latin blocks *above* the first kept range (U+0000-U+036F), so the letters here
-are outside the strip's Latin keep-set. Each one is transliterated to ASCII
-instead of silently surviving as a non-ASCII glyph:
+Latin script outside the first keep range, plus the Latin-1 symbol rows that
+sit inside it. Every block here is a keep block, so a mapped letter becomes
+ASCII and an unmapped codepoint passes through raw:
 
 | Block | Range | Rows |
 |-------|-------|------|
-| Latin-1 Supplement (symbol rows) | U+00A0-U+00FF | 10 |
+| Latin-1 Supplement (symbol rows only) | U+0080-U+00FF | 10 |
 | Phonetic Extensions | U+1D00-U+1D7F | 128 |
 | Phonetic Extensions Supplement | U+1D80-U+1DBF | 64 |
 | Combining Diacritical Marks Supplement | U+1DC0-U+1DFF | 35 |
@@ -387,27 +313,18 @@ instead of silently surviving as a non-ASCII glyph:
 | Latin Extended-E | U+AB30-U+AB6F | 60 |
 | Latin Extended-F | U+10780-U+107BF | 57 |
 | Latin Extended-G | U+1DF00-U+1DFFF | 37 |
+| Alphabetic Presentation Forms | U+FB00-U+FB4F | 57 |
+| Halfwidth and Fullwidth Forms | U+FF00-U+FFEF | 222 |
 
-| Unicode | Character | ASCII |
-|---------|-----------|-------|
-| U+1E00  | A | `A` |
-| U+1EC1  | e | `e` |
-| U+1D00  | a | `a` |
-| U+2C60  | L | `L` |
-| U+1DF00 | fng | `fng` |
-| U+FF01  | ! | `!` |
-| U+FF61  | . | `.` |
-| U+FB03  | ffi | `ffi` |
+Ten of the twelve blocks are Latin letters and marks, which is what makes
+Vietnamese folding work in practice: `Việt` becomes `Viet`. The last two are
+ligatures (`U+FB03` becomes `ffi`) and the fullwidth forms, taken **whole**:
+halfwidth kana U+FF61-U+FF9F is included and `U+FF61` maps to `.`.
 
-This is also what makes the Vietnamese folding work in practice: `Việt`
-becomes `Viet`. Every block in this category is kept by the strip, so a
-codepoint without a row is passed through raw rather than deleted.
-Halfwidth and Fullwidth Forms is taken **whole**, halfwidth kana
-U+FF61-U+FF9F included: `U+FF61` maps to `.` rather than being removed.
 ### Table sourcing (AnyAscii)
 
 [AnyAscii](https://github.com/anyascii/anyascii) tag **0.3.3** is the source of
-**every substitution value** in the seven tables above - WHOLESALE, not a curated
+**every substitution value** in the nine tables (seven on by default) - WHOLESALE, not a curated
 subset. All 6596 entries are the AnyAscii 0.3.3 replacement verbatim, across the
 64 blocks, after every Discord-style `:shortcode:` target and
 every target longer than 4 characters was dropped, except one local override:
@@ -506,7 +423,7 @@ value was a label is absent from the tables entirely, so the strip deletes it.
 That is the trade of sourcing wholesale instead of curating glyph by glyph.
 
 Pinned input is `vendor/anyascii/table-0.3.3-subset.tsv` - the 6596 mapped rows
-of the AnyAscii tag 0.3.3 table that survive R1/R2/R3 (full table: 123799 rows,
+of the AnyAscii tag 0.3.3 table that survive the five rules above (full table: 123799 rows,
 SHA-256 63d405125a149ed646b6f932be96414e2db4b9ff5c3cb1fac49f6386a6fb1fa9, not
 checked in; identity pinned in `scripts/vendor-anyascii.py`; subset SHA-256
 aedf38c852e188dc17ee59d1b45126698b43459f6fda72f8285729f027a5ac6e). The subset

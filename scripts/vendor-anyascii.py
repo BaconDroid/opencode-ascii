@@ -158,99 +158,52 @@ PINNED_COUNTS = {
 MAX_TARGET_CHARS = 4
 SHORTCODE = re.compile(r":[a-z0-9_]+:")
 
-# Every category is a set of WHOLE Unicode blocks, and each block belongs to
-# exactly one category. Ownership follows the row majority, and a block's rows
-# live in that category's table - so `pinned counts` also pin the owner.
-#
-# `symbols` (Letterlike, Enclosed Alphanumerics, Currency, Control Pictures,
-# OCR) and `technical` (Miscellaneous Technical) are translate-or-delete: an
-# unmapped codepoint there is deleted by the strip, not passed through raw.
-#
-# Block names and bounds are checked against Blocks-18.0.0.txt.
-CATEGORY_BLOCKS: dict[str, list[tuple[str, int, int]]] = {
-    "punctuation": [
-        ("General Punctuation", 0x2000, 0x206F),
-        ("Superscripts and Subscripts", 0x2070, 0x209F),
-        ("Supplemental Punctuation", 0x2E00, 0x2E7F),
-        ("Vertical Forms", 0xFE10, 0xFE1F),
-        ("Small Form Variants", 0xFE50, 0xFE6F),
-    ],
-    "symbols": [
-        ("Currency Symbols", 0x20A0, 0x20CF),
-        ("Letterlike Symbols", 0x2100, 0x214F),
-        ("Control Pictures", 0x2400, 0x243F),
-        ("Optical Character Recognition", 0x2440, 0x245F),
-        ("Enclosed Alphanumerics", 0x2460, 0x24FF),
-    ],
-    "frames": [
-        ("Box Drawing", 0x2500, 0x257F),
-    ],
-    "shapes": [
-        ("Block Elements", 0x2580, 0x259F),
-        ("Geometric Shapes", 0x25A0, 0x25FF),
-        ("Geometric Shapes Extended", 0x1F780, 0x1F7FF),
-        ("Symbols for Legacy Computing", 0x1FB00, 0x1FBFF),
-    ],
-    "arrows": [
-        ("Arrows", 0x2190, 0x21FF),
-        ("Supplemental Arrows-A", 0x27F0, 0x27FF),
-        ("Supplemental Arrows-B", 0x2900, 0x297F),
-        ("Supplemental Arrows-C", 0x1F800, 0x1F8FF),
-        ("Miscellaneous Symbols and Arrows", 0x2B00, 0x2BFF),
-    ],
-    "math": [
-        ("Mathematical Operators", 0x2200, 0x22FF),
-        ("Number Forms", 0x2150, 0x218F),
-        ("Mathematical Alphanumeric Symbols", 0x1D400, 0x1D7FF),
-        ("Supplemental Mathematical Operators", 0x2A00, 0x2AFF),
-        ("Miscellaneous Mathematical Symbols-A", 0x27C0, 0x27EF),
-        ("Miscellaneous Mathematical Symbols-B", 0x2980, 0x29FF),
-        ("Counting Rod Numerals", 0x1D360, 0x1D37F),
-        ("Rumi Numeral Symbols", 0x10E60, 0x10E7F),
-        ("Aegean Numbers", 0x10100, 0x1013F),
-        ("Mayan Numerals", 0x1D2E0, 0x1D2FF),
-        ("Kaktovik Numerals", 0x1D2C0, 0x1D2DF),
-        ("Coptic Epact Numbers", 0x102E0, 0x102FF),
-        ("Common Indic Number Forms", 0xA830, 0xA83F),
-        ("Arabic Mathematical Alphabetic Symbols", 0x1EE00, 0x1EEFF),
-        ("Indic Siyaq Numbers", 0x1EC70, 0x1ECBF),
-        ("Ottoman Siyaq Numbers", 0x1ED00, 0x1ED4F),
-    ],
-    "emojis": [
-        ("Miscellaneous Symbols", 0x2600, 0x26FF),
-        ("Miscellaneous Symbols and Pictographs", 0x1F300, 0x1F5FF),
-        ("Transport and Map Symbols", 0x1F680, 0x1F6FF),
-        ("Dingbats", 0x2700, 0x27BF),
-        ("Emoticons", 0x1F600, 0x1F64F),
-        ("Mahjong Tiles", 0x1F000, 0x1F02F),
-        ("Domino Tiles", 0x1F030, 0x1F09F),
-        ("Playing Cards", 0x1F0A0, 0x1F0FF),
-        ("Enclosed Alphanumeric Supplement", 0x1F100, 0x1F1FF),
-        ("Enclosed Ideographic Supplement", 0x1F200, 0x1F2FF),
-        ("Ornamental Dingbats", 0x1F650, 0x1F67F),
-        ("Alchemical Symbols", 0x1F700, 0x1F77F),
-        ("Supplemental Symbols and Pictographs", 0x1F900, 0x1F9FF),
-        ("Chess Symbols", 0x1FA00, 0x1FA6F),
-        ("Symbols and Pictographs Extended-A", 0x1FA70, 0x1FAFF),
-    ],
-    "technical": [
-        ("Miscellaneous Technical", 0x2300, 0x23FF),
-    ],
-    "latinExtensions": [
-        ("Latin-1 Supplement", 0x0080, 0x00FF),
-        ("Phonetic Extensions", 0x1D00, 0x1D7F),
-        ("Phonetic Extensions Supplement", 0x1D80, 0x1DBF),
-        ("Combining Diacritical Marks Supplement", 0x1DC0, 0x1DFF),
-        ("Latin Extended Additional", 0x1E00, 0x1EFF),
-        ("Latin Extended-C", 0x2C60, 0x2C7F),
-        ("Latin Extended-D", 0xA720, 0xA7FF),
-        ("Latin Extended-E", 0xAB30, 0xAB6F),
-        ("Latin Extended-F", 0x10780, 0x107BF),
-        ("Latin Extended-G", 0x1DF00, 0x1DFFF),
-        ("Alphabetic Presentation Forms", 0xFB00, 0xFB4F),
-        ("Halfwidth and Fullwidth Forms", 0xFF00, 0xFFEF),
-    ],
-}
+# The categories and their blocks are NOT duplicated here: they are parsed out
+# of `export const CATEGORY_BLOCKS` in src/substitutions.ts, so the table the
+# plugin ships is the one the validator checks. Only the pins below (ORDER,
+# EXPORT_OF, PINNED_COUNTS, EMPTY_BLOCKS) are restated here.
+CATEGORY_HEADER = re.compile(r"^  ([A-Za-z]+): \[$")
+BLOCK_ENTRY = re.compile(r'^    \[0x([0-9A-Fa-f]+), 0x([0-9A-Fa-f]+), "([^"]+)"],$')
+
+
+def load_category_blocks() -> dict[str, list[tuple[str, int, int]]]:
+    text = OUTPUT.read_text(encoding="utf-8")
+    head = "export const CATEGORY_BLOCKS"
+    if head not in text:
+        raise SystemExit(f"{OUTPUT.name}: no `{head}` declaration to read")
+    start = text.index(head)
+    stop = text.index("\n};", start)
+    body = text[start:stop].split("\n")
+    categories: dict[str, list[tuple[str, int, int]]] = {}
+    current: str | None = None
+    for lineno, line in enumerate(body[1:], 2):
+        if not line.strip():
+            continue
+        header = CATEGORY_HEADER.match(line)
+        if header:
+            if header.group(1) in categories:
+                raise SystemExit(f"CATEGORY_BLOCKS: duplicate category on line {lineno}")
+            current = header.group(1)
+            categories[current] = []
+            continue
+        if line == "  ],":
+            current = None
+            continue
+        entry = BLOCK_ENTRY.match(line)
+        if entry and current:
+            categories[current].append(
+                (entry.group(3), int(entry.group(1), 16), int(entry.group(2), 16))
+            )
+            continue
+        raise SystemExit(f"CATEGORY_BLOCKS: unparsed line {lineno}: {line!r}")
+    if set(categories) != set(ORDER):
+        raise SystemExit(
+            f"CATEGORY_BLOCKS categories {sorted(categories)} != ORDER {sorted(ORDER)}"
+        )
+    return categories
+
+
+CATEGORY_BLOCKS = load_category_blocks()
 
 # Declared blocks that hold no row upstream: every target there is a
 # :shortcode: label. Listed so the >=2-rows-per-block guard can exempt them.

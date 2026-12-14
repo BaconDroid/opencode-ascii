@@ -36,11 +36,22 @@ export function createRewriter(options) {
         regex.lastIndex = 0;
         return applySubstitutions(text, regex, map);
     };
+    // Every table key is >= U+0080 and the strip is the identity on ASCII, so a
+    // pure-ASCII string cannot change: return it as-is instead of scanning it.
+    const isAscii = (text) => {
+        for (let i = 0; i < text.length; i++)
+            if (text.charCodeAt(i) > 0x7f)
+                return false;
+        return true;
+    };
+    const rewrite = (text) => {
+        if (isAscii(text))
+            return text;
+        return config.stripNonLatin ? stripNonLatinChars(substitute(text)) : substitute(text);
+    };
     return {
         substitute,
-        rewrite: config.stripNonLatin
-            ? (text) => stripNonLatinChars(substitute(text))
-            : substitute,
+        rewrite,
         enabled: substitutions.length > 0 || config.stripNonLatin === true,
     };
 }

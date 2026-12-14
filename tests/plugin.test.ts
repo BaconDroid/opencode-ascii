@@ -420,6 +420,20 @@ describe("createRewriter", () => {
     expect(rewriter.substitute("\u2713")).toBe("v");
   });
 
+  it("returns the identical string for pure ASCII input", () => {
+    for (const config of [{}, { stripNonLatin: true }, { math: true, emojis: true }]) {
+      const rewriter = createRewriter(config);
+      const text = "const x = 1; // plain ASCII, no unicode here\n";
+      expect(rewriter.rewrite(text)).toBe(text);
+      expect(rewriter.substitute(text)).toBe(text);
+    }
+    // Same value, not a copy: the fast path returns the argument itself.
+    const text = "already ascii";
+    const rewriter = createRewriter({ stripNonLatin: true });
+    expect(rewriter.rewrite(text)).toBe(text);
+    expect(Object.is(rewriter.rewrite(text), text)).toBe(true);
+  });
+
   it("reports when nothing is enabled", () => {
     const ALL_OFF = {
       punctuation: false, symbols: false, frames: false, shapes: false, arrows: false, math: false, emojis: false,
