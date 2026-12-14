@@ -109,14 +109,23 @@ describe("buildSubstitutions", () => {
     ["latinExtensions", "\u1EC1"],
   ];
 
-  it("enables all nine categories by default", () => {
+  it("enables seven categories by default and leaves math and emojis off", () => {
     const keys = new Set(buildSubstitutions({}).map(([k]) => k));
+    for (const [cat, ch] of SAMPLE) {
+      const on = cat !== "math" && cat !== "emojis";
+      expect(keys.has(ch), cat).toBe(on);
+    }
+  });
+
+  it("enables all nine categories when asked", () => {
+    const keys = new Set(buildSubstitutions({ math: true, emojis: true }).map(([k]) => k));
     for (const [, ch] of SAMPLE) expect(keys.has(ch), ch).toBe(true);
   });
 
-  it("drops exactly the disabled category", () => {
+  it("drops exactly the disabled category once every category is on", () => {
+    const ALL_ON = Object.fromEntries(SAMPLE.map(([cat]) => [cat, true]));
     for (const [cat, ch] of SAMPLE) {
-      const keys = new Set(buildSubstitutions({ [cat]: false }).map(([k]) => k));
+      const keys = new Set(buildSubstitutions({ ...ALL_ON, [cat]: false }).map(([k]) => k));
       expect(keys.has(ch), cat).toBe(false);
       for (const [other, otherCh] of SAMPLE) {
         if (other !== cat) expect(keys.has(otherCh), `${cat} killed ${other}`).toBe(true);
@@ -124,6 +133,10 @@ describe("buildSubstitutions", () => {
     }
     const off = Object.fromEntries(SAMPLE.map(([cat]) => [cat, false]));
     expect(buildSubstitutions(off).length).toBe(0);
+  });
+
+  it("omits the math and emojis tables from the default row set", () => {
+    expect(buildSubstitutions().length).toBe(ALL.length - MATH.length - EMOJIS.length);
   });
 });
 
@@ -143,7 +156,7 @@ describe("buildRegex / applySubstitutions", () => {
   });
 
   it("replaces every match in one pass, leaving the rest byte-identical", () => {
-    const subs = buildSubstitutions({});
+    const subs = buildSubstitutions({ math: true, emojis: true });
     const map = new Map(subs);
     const regex = buildRegex(subs);
     const run = (text: string) => {
@@ -368,7 +381,7 @@ describe("pipeline", () => {
   }
 
   it("produces pure ASCII for a mixed torture string", () => {
-    const out = run("Status \u2014 50%\n- \u2713okok\n- \u4e16\u754c \u26a0 <<done>> \u2713 \u2260 1");
+    const out = run("Status \u2014 50%\n- \u2713okok\n- \u4e16\u754c \u26a0 <<done>> \u2713 \u2260 1", { math: true, emojis: true });
     expect(out).toBe("Status - 50%\n- vokok\n-   <<done>> v = 1");
     expect(/^[\x20-\x7E\n]*$/.test(out)).toBe(true);
   });
@@ -403,19 +416,20 @@ describe("pipeline", () => {
   });
 
   it("maps one row per category", () => {
+    const all = { math: true, emojis: true };
     expect(run("a\u2014b")).toBe("a-b"); // punctuation
     expect(run("a\u250cb \u2500")).toBe("a+b -"); // frames
     expect(run("a\u2588b")).toBe("a#b"); // shapes, Block Elements
     expect(run("a\u2900b")).toBe("a>b"); // arrows, Supplemental Arrows-B
-    expect(run("a\u{1D400}b")).toBe("aAb"); // math, Math Alphanumeric Symbols
-    expect(run("a\u2155b")).toBe("a1/5b"); // math, Number Forms
-    expect(run("a\u2713b")).toBe("avb"); // emojis
+    expect(run("a\u{1D400}b", all)).toBe("aAb"); // math, Math Alphanumeric Symbols
+    expect(run("a\u2155b", all)).toBe("a1/5b"); // math, Number Forms
+    expect(run("a\u2713b", all)).toBe("avb"); // emojis
     expect(run("a\u1EC1b")).toBe("aeb"); // latinExtensions
   });
 
   it("deletes unmapped and over-long rows in the non-kept blocks", () => {
     expect(run("\u{1F680}\u{1F525}\u2705\u{1F600}")).toBe("");
-    expect(run("check \u2713")).toBe("check v");
+    expect(run("check \u2713")).toBe("check "); // emojis off by default: deleted
     // U+2BC9 (Miscellaneous Symbols and Arrows) lost `Neptune` to R2; its
     // block is an arrows block, so the strip deletes it.
     expect(run("\u2bc9")).toBe("");
@@ -445,9 +459,9 @@ describe("pipeline", () => {
     expect(run("\u2400")).toBe("NUL"); // Control Pictures
     expect(run("\u2440")).toBe("<"); // Optical Character Recognition
     expect(run("\u2318")).toBe("#"); // Miscellaneous Technical
-    expect(run("\u{1EE00}")).toBe("a"); // Arabic Mathematical Alphabetic Symbols
-    expect(run("\u{1EC71}")).toBe("1"); // Indic Siyaq Numbers
-    expect(run("\u{1ED01}")).toBe("1"); // Ottoman Siyaq Numbers
+    expect(run("\u{1EE00}", { math: true })).toBe("a"); // Arabic Mathematical Alphabetic Symbols
+    expect(run("\u{1EC71}", { math: true })).toBe("1"); // Indic Siyaq Numbers
+    expect(run("\u{1ED01}", { math: true })).toBe("1"); // Ottoman Siyaq Numbers
     // symbols is translate-or-delete, like technical: unmapped is stripped.
     expect(run("\u20BC")).toBe(""); // U+20BC MANAT SIGN has no row
     expect(run("\u2139", { symbols: false })).toBe("");

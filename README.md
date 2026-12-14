@@ -52,7 +52,10 @@ npm run build
 
 ## Configuration
 
-All nine substitution categories are **enabled by default**. Disable any category by passing options:
+Seven of the nine substitution categories are **on by default**: `punctuation`,
+`symbols`, `frames`, `shapes`, `arrows`, `technical` and `latinExtensions`.
+`math` and `emojis` are **off by default** - they are the two largest tables and
+their glyphs are rarely prose - and can be switched on per option.
 
 ```json
 {
@@ -80,11 +83,24 @@ All nine substitution categories are **enabled by default**. Disable any categor
 | `frames`      | boolean | `true`  | Box-drawing frames `┌─┐` → `+-+`, `─` → `-` |
 | `shapes`      | boolean | `true`  | Geometric shapes `●` → `*`, `■` → `#`      |
 | `arrows`      | boolean | `true`  | `→` → `>`, `←` → `<`, `⇄` → `=`, etc.       |
-| `math`        | boolean | `true`  | `≠` → `=`, `≤` → `<=`, `×` → `*`, etc.   |
-| `emojis`      | boolean | `true`  | Emoji and symbols → ASCII (`✓` → `v`, `☐` → `#`; 1213 entries) |
+| `math`        | boolean | `false` | `≠` → `=`, `≤` → `<=`, `×` → `*`, etc.   |
+| `emojis`      | boolean | `false` | Emoji and symbols → ASCII (`✓` → `v`, `☐` → `#`; 1213 entries) |
 | `technical`   | boolean | `true`  | Miscellaneous Technical symbols such as the command and option keys (238 entries) |
 | `latinExtensions` | boolean | `true` | Latin-1 symbols, Phonetic Extensions, Latin Extended Additional/C/D/E/F/G, ligatures, Halfwidth/Fullwidth Forms (1157 entries) |
 | `stripNonLatin` | boolean | `false` | Strip non-Latin-script characters from AI text (model-visible transcript) and tool results (never written back to files) |
+
+**Defaults and the strip.** With the defaults, a `math` or `emojis` character
+has no table row and its block is outside the keep-set, so `stripNonLatin`
+**deletes** it rather than mapping it: U+2248 (almost equal to) and U+2713
+(check mark) disappear by default and become `~` and `v` only once `math` or
+`emojis` is switched on. The same pair with both categories on is mapped, and
+the character survives as ASCII.
+
+The default compiles in about 0.2 ms instead of 1.4 ms, but it is not faster to
+run: a sparser substitution class is more expensive per character to scan, and
+measured on prose the default comes out about 24 % slower per request, not
+faster. The reason for the default is table size and opt-in, not speed - if you
+want the fastest path and the extra mappings, switch both categories on.
 
 ### stripNonLatin
 

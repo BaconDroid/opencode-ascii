@@ -36,10 +36,10 @@ describe("root index.js entrypoint", () => {
 
     await Plugin.setup(ctx as never);
 
-    const message = { role: "assistant", content: [{ type: "text", text: "root ≠ entry" }] };
+    const message = { role: "assistant", content: [{ type: "text", text: "root \u2014 entry" }] };
     const event = { messages: [message] };
     await hooks.context(event);
-    expect(event.messages[0].content[0].text).toBe("root = entry");
+    expect(event.messages[0].content[0].text).toBe("root - entry");
   });
 });
 

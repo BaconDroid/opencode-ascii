@@ -51,7 +51,7 @@ async function text(hooks: Record<string, AnyHook>, before: string): Promise<str
 
 describe("session.hook('context')", () => {
   it("substitutes unicode and emoji in assistant text", async () => {
-    const hooks = await setup();
+    const hooks = await setup({ math: true, emojis: true });
     expect(await text(hooks, "The result ≠ 0 → flow. Deployed ✓")).toBe("The result = 0 > flow. Deployed v");
   });
 
@@ -114,7 +114,7 @@ describe("session.hook('context')", () => {
   });
 
   it("rewrites compaction content parts with a string summary", async () => {
-    const hooks = await setup();
+    const hooks = await setup({ emojis: true });
     const message = {
       role: "user",
       content: [
@@ -162,7 +162,7 @@ describe("session.hook('context')", () => {
   });
 
   it("preserves the Message class prototype when copying", async () => {
-    const hooks = await setup();
+    const hooks = await setup({ math: true });
     class Message {
       constructor(
         readonly role: string,
@@ -200,7 +200,7 @@ describe("session.hook('context')", () => {
 
 describe("tool.hook('execute.before')", () => {
   it("rewrites write input.content but not path", async () => {
-    const hooks = await setup();
+    const hooks = await setup({ math: true });
     const event = call("write");
     event.input = { path: "/tmp/test—path.txt", content: "value ≠ 0 → result" } as never;
     await hooks["execute.before"](event);
@@ -268,7 +268,7 @@ describe("tool.hook('execute.after')", () => {
   // String result.content exercises the defensive branch only: the 2.0.30 host
   // normalizes content to an array before execute.after fires.
   it("rewrites the result content and leaves declared output untouched", async () => {
-    const hooks = await setup();
+    const hooks = await setup({ math: true });
     const event = completed("value ≠ 0 — done", "value ≠ 0 — done");
     await hooks["execute.after"](event);
     expect(event.result.output).toBe("value ≠ 0 — done");
@@ -310,7 +310,7 @@ describe("tool.hook('execute.after')", () => {
       { type: "text", text: "deployed ✓ but 🧠 leaked ＡＢＣ ！" },
     ]);
     await hooks["execute.after"](event);
-    expect((event.result.content as Array<{ text: string }>)[0].text).toBe("deployed v but  leaked ABC !");
+    expect((event.result.content as Array<{ text: string }>)[0].text).toBe("deployed  but  leaked ABC !");
     // The declared output value is never rewritten, only the model-visible content.
     expect(event.result.output).toBe("deployed ✓ but 🧠 leaked ＡＢＣ ！");
   });
@@ -372,7 +372,7 @@ describe("stripNonLatin scope", () => {
 
   it("strips after substitution in AI text", async () => {
     const hooks = await setup({ stripNonLatin: true });
-    expect(await text(hooks, "launch ✓ to 世界")).toBe("launch v to ");
+    expect(await text(hooks, "launch \u{1F680} \u2713 to \u4E16\u754C")).toBe("launch   to ");
   });
 
   it("never strips write/edit payloads, only substitutes them", async () => {
@@ -402,8 +402,22 @@ describe("createRewriter", () => {
 
   it("substitute leaves non-Latin scripts in place while rewrite strips them", () => {
     const rewriter = createRewriter({ stripNonLatin: true });
-    expect(rewriter.substitute("設計 — ✓")).toBe("設計 - v");
-    expect(rewriter.rewrite("設計 — ✓")).toBe(" - v");
+    expect(rewriter.substitute("\u4E16\u754C \u2014 \u2713")).toBe("\u4E16\u754C - \u2713");
+    expect(rewriter.rewrite("\u4E16\u754C \u2014 \u2713")).toBe(" - ");
+  });
+
+  it("leaves math and emoji glyphs unmapped by default", () => {
+    const rewriter = createRewriter({ stripNonLatin: true });
+    expect(rewriter.substitute("\u2248")).toBe("\u2248");
+    expect(rewriter.substitute("\u2713")).toBe("\u2713");
+    expect(rewriter.rewrite("\u2248")).toBe("");
+    expect(rewriter.rewrite("\u2713")).toBe("");
+  });
+
+  it("maps math and emoji glyphs once their categories are switched on", () => {
+    const rewriter = createRewriter({ math: true, emojis: true });
+    expect(rewriter.substitute("\u2248")).toBe("~");
+    expect(rewriter.substitute("\u2713")).toBe("v");
   });
 
   it("reports when nothing is enabled", () => {
