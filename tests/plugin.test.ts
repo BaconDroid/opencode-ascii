@@ -3,7 +3,6 @@ import { AsciiPlugin, createRewriter, type AsciiPluginInput } from "../src/index
 
 type AnyHook = (event: any) => unknown;
 
-/** Captures the hooks the plugin registers on a fake V2 context. */
 async function setup(options?: AsciiPluginInput) {
   const hooks: Record<string, AnyHook> = {};
   const registration = { dispose: async () => {} };
@@ -45,9 +44,6 @@ async function text(hooks: Record<string, AnyHook>, before: string): Promise<str
   return event.messages[0].content[0].text as string;
 }
 
-// ---------------------------------------------------------------------------
-// session.hook("context") — V2 replacement for experimental.text.complete
-// ---------------------------------------------------------------------------
 
 describe("session.hook('context')", () => {
   it("substitutes unicode and emoji in assistant text", async () => {
@@ -94,8 +90,6 @@ describe("session.hook('context')", () => {
 
   it("leaves the title request unchanged: it is a user message with an Assistant: line", async () => {
     const hooks = await setup();
-    // Sessions with a custom title wrap the title prompt as one user message
-    // of this shape (absent title sends the raw user text); the assistant-text
     // filter must not match the quoted "Assistant:" line.
     const prompt = [
       "Original request:",
@@ -106,7 +100,6 @@ describe("session.hook('context')", () => {
       "Assistant: done → here",
     ].join("\n");
     const message = { role: "user", content: [{ type: "text", text: prompt }] };
-    // Shape of the real SessionTitle event: one message, no assistant role.
     const event = { messages: [message] };
     await hooks.title(event);
     expect(event.messages[0]).toBe(message);
@@ -176,7 +169,6 @@ describe("session.hook('context')", () => {
     expect(next).not.toBe(message);
     expect(next).toBeInstanceOf(Message);
     expect(next.content[0].text).toBe("value = 0");
-    // The non-destructive guarantee: the stored message keeps its characters.
     expect(message.content[0].text).toBe("value ≠ 0");
   });
 
@@ -194,9 +186,6 @@ describe("session.hook('context')", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// tool.hook("execute.before")
-// ---------------------------------------------------------------------------
 
 describe("tool.hook('execute.before')", () => {
   it("rewrites write input.content but not path", async () => {
@@ -218,7 +207,6 @@ describe("tool.hook('execute.before')", () => {
   });
 
   it("never rewrites patch payloads, diff lines and paths included", async () => {
-    // V1 called this tool `apply_patch`; V2 (2.0.30) renamed it `patch`.
     const hooks = await setup({ stripNonLatin: true });
     const patchText = [
       "--- a/i18n/日本語.ts",
@@ -254,9 +242,6 @@ describe("tool.hook('execute.before')", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// tool.hook("execute.after")
-// ---------------------------------------------------------------------------
 
 const completed = (output: unknown, content?: unknown) => ({
   ...call("read"),
@@ -265,8 +250,6 @@ const completed = (output: unknown, content?: unknown) => ({
 });
 
 describe("tool.hook('execute.after')", () => {
-  // String result.content exercises the defensive branch only: the 2.0.30 host
-  // normalizes content to an array before execute.after fires.
   it("rewrites the result content and leaves declared output untouched", async () => {
     const hooks = await setup({ math: true });
     const event = completed("value ≠ 0 — done", "value ≠ 0 — done");
@@ -279,8 +262,6 @@ describe("tool.hook('execute.after')", () => {
     for (const stripNonLatin of [false, true]) {
       const hooks = await setup({ stripNonLatin });
       const payload = { path: "/tmp/設計—.txt" };
-      // The host serializes a missing content body from output into a text part;
-      // that serialization is rewritten as text, the declared value is not.
       const event = completed(payload, [{ type: "text", text: "wrote /tmp/設計—.txt" }]);
       await hooks["execute.after"](event);
       expect(event.result.output).toBe(payload);
@@ -311,7 +292,6 @@ describe("tool.hook('execute.after')", () => {
     ]);
     await hooks["execute.after"](event);
     expect((event.result.content as Array<{ text: string }>)[0].text).toBe("deployed  but  leaked ABC !");
-    // The declared output value is never rewritten, only the model-visible content.
     expect(event.result.output).toBe("deployed ✓ but 🧠 leaked ＡＢＣ ！");
   });
 
@@ -332,7 +312,6 @@ describe("tool.hook('execute.after')", () => {
     await hooks["execute.after"](event);
     expect(event.result).toBe(result);
 
-    // The host path is an array of content parts; identity must hold there too.
     const arrayResult = { output: undefined, content: [{ type: "text", text: "already ascii" }], metadata: {} };
     const arrayEvent = { ...call("read"), status: "completed", result: arrayResult };
     await hooks["execute.after"](arrayEvent);
@@ -347,9 +326,6 @@ describe("tool.hook('execute.after')", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// stripNonLatin scope: AI text and tool results only, never file payloads
-// ---------------------------------------------------------------------------
 
 describe("stripNonLatin scope", () => {
   it("registers hooks when only stripNonLatin is enabled", async () => {
@@ -390,9 +366,6 @@ describe("stripNonLatin scope", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// createRewriter — the transform itself, without a host
-// ---------------------------------------------------------------------------
 
 describe("createRewriter", () => {
   it("maps the documented sample characters", () => {
@@ -427,7 +400,6 @@ describe("createRewriter", () => {
       expect(rewriter.rewrite(text)).toBe(text);
       expect(rewriter.substitute(text)).toBe(text);
     }
-    // Same value, not a copy: the fast path returns the argument itself.
     const text = "already ascii";
     const rewriter = createRewriter({ stripNonLatin: true });
     expect(rewriter.rewrite(text)).toBe(text);

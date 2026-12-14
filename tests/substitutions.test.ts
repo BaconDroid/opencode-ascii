@@ -34,9 +34,6 @@ const CATEGORIES = {
   latinExtensions: LATIN_EXTENSIONS,
 };
 
-// ---------------------------------------------------------------------------
-// Table integrity
-// ---------------------------------------------------------------------------
 
 describe("substitution tables", () => {
   it("are non-empty [string, string] pairs keyed by one codepoint", () => {
@@ -92,9 +89,6 @@ describe("substitution tables", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// buildSubstitutions
-// ---------------------------------------------------------------------------
 
 describe("buildSubstitutions", () => {
   const SAMPLE: Array<[keyof typeof CATEGORIES, string]> = [
@@ -140,16 +134,13 @@ describe("buildSubstitutions", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
 // buildRegex / applySubstitutions
-// ---------------------------------------------------------------------------
 
 describe("buildRegex / applySubstitutions", () => {
   it("compiles one global character class that matches every key and nothing else", () => {
     const subs = buildSubstitutions({});
     const regex = buildRegex(subs);
     expect(regex.flags).toContain("g");
-    // A single class (not an alternation) is the performance contract.
     expect(regex.source.startsWith("[")).toBe(true);
     for (const [from] of subs) expect(`a${from}b`.match(regex), JSON.stringify(from)).not.toBeNull();
     for (const ch of ["A", "\u00e9", "\u03bb", "\u4e16", "\u{1F9E0}", "\u0000"]) expect(ch.match(regex), ch).toBeNull();
@@ -166,15 +157,11 @@ describe("buildRegex / applySubstitutions", () => {
     expect(run("dash — arrow → check ✓ 世界")).toBe("dash - arrow > check v 世界");
     expect(run("no unicode here")).toBe("no unicode here");
     expect(run("")).toBe("");
-    // Repeated calls must reset the stateful /g lastIndex.
     expect(run("a — b")).toBe("a - b");
     expect(run("a — b")).toBe("a - b");
   });
 });
 
-// ---------------------------------------------------------------------------
-// stripNonLatinChars (R1: the block-derived keep-set)
-// ---------------------------------------------------------------------------
 
 describe("stripNonLatinChars", () => {
   const NON_KEPT = ["symbols", "frames", "shapes", "arrows", "math", "emojis", "technical"] as const;
@@ -198,16 +185,15 @@ describe("stripNonLatinChars", () => {
 
   it("keeps U+0000-U+036F whole, C0 and C1 controls included", () => {
     expect(check(every(0x0000, 0x036f))).toEqual([]);
-    // U+0085 NEL: inside the Latin base range, kept by design.
     expect(stripAt(0x0085)).toBe("a\u0085b");
   });
 
   it("keeps every codepoint of the keep-set blocks, row or no row", () => {
     for (const [lo, hi] of KEEP_RANGES) expect(check(every(lo, hi)), `U+${lo.toString(16)}`).toEqual([]);
-    expect(stripAt(0x200b)).toBe("a\u200bb"); // General Punctuation, no row
-    expect(stripAt(0x200d)).toBe("a\u200db"); // zero width joiner, kept raw
-    expect(stripAt(0x0308)).toBe("a\u0308b"); // combining diaeresis, Latin base
-    expect(stripAt(0x009e)).toBe("a\u009eb"); // C1 control, Latin base
+    expect(stripAt(0x200b)).toBe("a\u200bb");
+    expect(stripAt(0x200d)).toBe("a\u200db");
+    expect(stripAt(0x0308)).toBe("a\u0308b");
+    expect(stripAt(0x009e)).toBe("a\u009eb");
   });
 
   it("deletes unmapped codepoints in frames, shapes, arrows, math and emojis blocks", () => {
@@ -217,17 +203,17 @@ describe("stripNonLatinChars", () => {
         expect(check(samples), `${name} U+${lo.toString(16)}`).toEqual([]);
       }
     }
-    expect(stripAt(0x25cf)).toBe("ab"); // Geometric Shapes, has a row
-    expect(stripAt(0x2b50)).toBe("ab"); // Misc Symbols and Arrows, :shortcode: only
-    expect(stripAt(0x2194)).toBe("ab"); // Arrows, :shortcode: only
-    expect(stripAt(0x1f7e1)).toBe("ab"); // Geometric Shapes Extended, no row
-    expect(stripAt(0x1d400)).toBe("ab"); // Mathematical Alphanumeric Symbols, has a row
+    expect(stripAt(0x25cf)).toBe("ab");
+    expect(stripAt(0x2b50)).toBe("ab");
+    expect(stripAt(0x2194)).toBe("ab");
+    expect(stripAt(0x1f7e1)).toBe("ab");
+    expect(stripAt(0x1d400)).toBe("ab");
   });
 
   it("keeps the whole Halfwidth and Fullwidth Forms block, kana included", () => {
     expect(check(every(0xff00, 0xffef))).toEqual([]);
     expect(stripAt(0xff01)).toBe("a\uFF01b");
-    expect(stripAt(0xff61)).toBe("a\uFF61b"); // halfwidth ideographic full stop
+    expect(stripAt(0xff61)).toBe("a\uFF61b");
     expect(stripAt(0xffee)).toBe("a\uFFEEb");
   });
 
@@ -248,9 +234,9 @@ describe("stripNonLatinChars", () => {
     }
     push(next, 0x10ffff);
     expect(check(samples)).toEqual([]);
-    expect(stripAt(0x4e2d)).toBe("ab"); // CJK ideograph
-    expect(stripAt(0x043e)).toBe("ab"); // Cyrillic
-    expect(stripAt(0x10ffff)).toBe("ab"); // outside every declared block
+    expect(stripAt(0x4e2d)).toBe("ab");
+    expect(stripAt(0x043e)).toBe("ab");
+    expect(stripAt(0x10ffff)).toBe("ab");
   });
 
   it("is idempotent, only deletes, and is a no-op on ASCII and kept blocks", () => {
@@ -271,9 +257,6 @@ describe("stripNonLatinChars", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Category blocks and pinned counts
-// ---------------------------------------------------------------------------
 
 const KEEP_EXPECTED: Array<[number, number]> = [
   [0x0000, 0x036f],
@@ -367,9 +350,6 @@ describe("category blocks", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Full pipeline: substitute first, then strip
-// ---------------------------------------------------------------------------
 
 describe("pipeline", () => {
   function run(text: string, config = {}): string {
@@ -396,57 +376,42 @@ describe("pipeline", () => {
   });
 
   it("maps a Latin-1 symbol through latinExtensions even with punctuation off", () => {
-    expect(run("\u00d7")).toBe("*"); // multiplication sign, default flags
+    expect(run("\u00d7")).toBe("*");
     expect(run("\u00d7", { punctuation: false, latinExtensions: true })).toBe("*");
-    // With latinExtensions off, U+00D7 is unmapped but still inside the Latin
-    // base range, so it passes through raw rather than being deleted.
     expect(run("\u00d7", { punctuation: false, latinExtensions: false })).toBe("\u00d7");
   });
 
   it("folds the Latin blocks outside the first range and leaves the kept ones alone", () => {
-    // U+1EC1 (Latin Extended Additional) is inside KEEP and has a row, so
-    // `latinExtensions` transliterates it instead of passing it through.
     expect(run("v\u1EC1")).toBe("ve");
     expect(run("ti\u1EBFng Vi\u1EC7t")).toBe("tieng Viet");
-    // U+0253 (IPA Extensions) is in KEEP and has no row: raw pass-through.
     expect(run("a\u0253b")).toBe("a\u0253b");
     expect(run("a\u0253b", { latinExtensions: false })).toBe("a\u0253b");
-    // With the category off, U+1EC1 is kept raw rather than deleted.
     expect(run("v\u1EC1", { latinExtensions: false })).toBe("v\u1EC1");
   });
 
   it("maps one row per category", () => {
     const all = { math: true, emojis: true };
-    expect(run("a\u2014b")).toBe("a-b"); // punctuation
-    expect(run("a\u250cb \u2500")).toBe("a+b -"); // frames
-    expect(run("a\u2588b")).toBe("a#b"); // shapes, Block Elements
-    expect(run("a\u2900b")).toBe("a>b"); // arrows, Supplemental Arrows-B
+    expect(run("a\u2014b")).toBe("a-b");
+    expect(run("a\u250cb \u2500")).toBe("a+b -");
+    expect(run("a\u2588b")).toBe("a#b");
+    expect(run("a\u2900b")).toBe("a>b");
     expect(run("a\u{1D400}b", all)).toBe("aAb"); // math, Math Alphanumeric Symbols
     expect(run("a\u2155b", all)).toBe("a1/5b"); // math, Number Forms
-    expect(run("a\u2713b", all)).toBe("avb"); // emojis
-    expect(run("a\u1EC1b")).toBe("aeb"); // latinExtensions
+    expect(run("a\u2713b", all)).toBe("avb");
+    expect(run("a\u1EC1b")).toBe("aeb");
   });
 
   it("deletes row-less and over-long emoji with the category switched on", () => {
-    // With emojis on, the absence of a row is what decides: these targets are
-    // all :shortcode: labels or longer than the 4-char cap, so the strip deletes
-    // them even though the table is active.
     const on = { emojis: true };
     expect(run("\u{1F680}\u{1F525}\u2705\u{1F600}", on)).toBe("");
-    expect(run("\u263f", on)).toBe(""); // Mercury, dropped by the 4-char cap
-    expect(run("\u2705\uFE0F", on)).toBe(""); // Dingbats :shortcode: + selector
-    // U+2BC9 lost `Neptune` to the cap too; its block is arrows, not kept.
+    expect(run("\u263f", on)).toBe("");
+    expect(run("\u2705\uFE0F", on)).toBe("");
     expect(run("\u2bc9")).toBe("");
-    // A row that does exist maps and therefore survives as ASCII.
     expect(run("check \u2713", on)).toBe("check v");
   });
 
   it("keeps a keep-family codepoint raw when its category is off", () => {
-    // U+2014 sits in a punctuation block, so with punctuation off it is
-    // unmapped but still inside KEEP: it survives raw.
     expect(run("a\u2014b", { punctuation: false })).toBe("a\u2014b");
-    // Box Drawing is not a keep block; with frames off U+2500 is unmapped and
-    // the strip deletes it.
     expect(run("a\u2500b", { frames: false })).toBe("ab");
     expect(stripNonLatinChars("a\u2500b")).toBe("ab");
   });
@@ -456,8 +421,6 @@ describe("pipeline", () => {
       punctuation: false, symbols: false, frames: false, shapes: false, arrows: false, math: false, emojis: false,
       technical: false, latinExtensions: false,
     };
-    // All off: substitution is inert, and every codepoint here sits in a
-    // non-kept block, so the strip deletes all three.
     expect(run("a\u250cb \u25cf f \u2713", OFF)).toBe("ab  f ");
     expect(run("a\u250cb", { ...OFF, frames: true })).toBe("a+b");
     expect(run("a\u25cfb", { ...OFF, shapes: true })).toBe("a*b");
@@ -467,24 +430,22 @@ describe("pipeline", () => {
   });
 
   it("translates mapped symbols and deletes the unmapped ones", () => {
-    expect(run("\u2139")).toBe("i"); // Letterlike Symbols
-    expect(run("\u2460")).toBe("1"); // Enclosed Alphanumerics
-    expect(run("\u20AC")).toBe("EUR"); // Currency Symbols
-    expect(run("\u2400")).toBe("NUL"); // Control Pictures
-    expect(run("\u2440")).toBe("<"); // Optical Character Recognition
-    expect(run("\u2318")).toBe("#"); // Miscellaneous Technical
-    expect(run("\u{1EE00}", { math: true })).toBe("a"); // Arabic Mathematical Alphabetic Symbols
-    expect(run("\u{1EC71}", { math: true })).toBe("1"); // Indic Siyaq Numbers
-    expect(run("\u{1ED01}", { math: true })).toBe("1"); // Ottoman Siyaq Numbers
-    // symbols is translate-or-delete, like technical: unmapped is stripped.
-    expect(run("\u20BC")).toBe(""); // U+20BC MANAT SIGN has no row
+    expect(run("\u2139")).toBe("i");
+    expect(run("\u2460")).toBe("1");
+    expect(run("\u20AC")).toBe("EUR");
+    expect(run("\u2400")).toBe("NUL");
+    expect(run("\u2440")).toBe("<");
+    expect(run("\u2318")).toBe("#");
+    expect(run("\u{1EE00}", { math: true })).toBe("a");
+    expect(run("\u{1EC71}", { math: true })).toBe("1");
+    expect(run("\u{1ED01}", { math: true })).toBe("1");
+    expect(run("\u20BC")).toBe("");
     expect(run("\u2139", { symbols: false })).toBe("");
     expect(run("\u2318", { technical: false })).toBe("");
   });
 
   it("deletes an unmapped symbol while mapped symbols survive as ASCII", () => {
-    // symbols is translate-or-delete: no row means stripped.
-    expect(run("\u20BC")).toBe(""); // MANAT SIGN
+    expect(run("\u20BC")).toBe("");
     for (const cp of [0x20c1, 0x20c2, 0x20c3, 0x20c4]) {
       expect(run(String.fromCodePoint(cp))).toBe("");
     }
@@ -495,12 +456,12 @@ describe("pipeline", () => {
 
   it("keeps and maps the whole Halfwidth block while deleting other arrow glyphs", () => {
     expect(run("\uFF01")).toBe("!");
-    expect(run("\uFF61")).toBe("."); // halfwidth kana maps too, whole block is kept
+    expect(run("\uFF61")).toBe(".");
     expect(run("\uFFE5")).toBe("Y");
-    expect(run("\u{1F7E1}")).toBe(""); // Geometric Shapes Extended, no row
-    expect(run("\u2B50")).toBe(""); // Misc Symbols and Arrows, :shortcode: only
-    expect(run("\u2194")).toBe(""); // Arrows, :shortcode: only
-    expect(run("\u0308")).toBe("\u0308"); // combining diaeresis, kept
+    expect(run("\u{1F7E1}")).toBe("");
+    expect(run("\u2B50")).toBe("");
+    expect(run("\u2194")).toBe("");
+    expect(run("\u0308")).toBe("\u0308");
   });
 
   it("maps \u21B5 to <, so no table entry changes line structure", () => {
