@@ -52,7 +52,7 @@ npm run build
 
 ## Configuration
 
-All six substitution categories are **enabled by default**. Disable any category by passing options:
+All nine substitution categories are **enabled by default**. Disable any category by passing options:
 
 ```json
 {
@@ -75,12 +75,15 @@ All six substitution categories are **enabled by default**. Disable any category
 
 | Option        | Type    | Default | Description                                  |
 |---------------|---------|---------|----------------------------------------------|
-| `punctuation` | boolean | `true`  | Em/en dashes, ellipsis, curly/smart quotes   |
+| `punctuation` | boolean | `true`  | Em/en dashes, ellipsis, curly/smart quotes (258 entries) |
+| `symbols`     | boolean | `true`  | Currency, Letterlike, control pictures, OCR and enclosed-alphanumeric symbols (325 entries, translate-or-delete) |
 | `frames`      | boolean | `true`  | Box-drawing frames `┌─┐` → `+-+`, `─` → `-` |
 | `shapes`      | boolean | `true`  | Geometric shapes `●` → `*`, `■` → `#`      |
 | `arrows`      | boolean | `true`  | `→` → `>`, `←` → `<`, `⇄` → `=`, etc.       |
 | `math`        | boolean | `true`  | `≠` → `=`, `≤` → `<=`, `×` → `*`, etc.   |
-| `emojis`      | boolean | `true`  | Emoji and symbols → ASCII (`✓` → `v`, `☐` → `#`; 709 entries) |
+| `emojis`      | boolean | `true`  | Emoji and symbols → ASCII (`✓` → `v`, `☐` → `#`; 1213 entries) |
+| `technical`   | boolean | `true`  | Miscellaneous Technical symbols such as the command and option keys (238 entries) |
+| `latinExtensions` | boolean | `true` | Latin-1 symbols, Phonetic Extensions, Latin Extended Additional/C/D/E/F/G, ligatures, Halfwidth/Fullwidth Forms (1157 entries) |
 | `stripNonLatin` | boolean | `false` | Strip non-Latin-script characters from AI text (model-visible transcript) and tool results (never written back to files) |
 
 ### stripNonLatin
@@ -94,90 +97,114 @@ Within an AI text part or a tool result it runs as a second pass, *after* the
 substitutions above:
 
 ```
-substitute (punctuation/frames/shapes/arrows/math/emojis)  ->  strip everything outside the allowlisted blocks
+substitute (punctuation/frames/shapes/arrows/math/emojis/latinExtensions)  ->  strip what R1 does not keep
 ```
 
 **That order is load-bearing.** The strip **only ever deletes** — it never
 rewrites a character into another one. Turning `—` into `-` or `✓` into `v` is
-the sole job of the six tables, which run first. So in the real pipeline the em
-dash is already `-` and the mapped emoji is already ASCII by the time the strip
-sees the text, and nothing the tables produce can be caught by it. Only what
-substitution did not recognise reaches the strip.
+the sole job of the seven tables, which run first. So in the real pipeline a mapped
+em dash is already `-` and a mapped emoji is already ASCII when the strip sees
+the text, and nothing the tables produce can be caught by it. Only what
+substitution did not recognise reaches the strip, and there it is passed through
+raw (kept block) or deleted.
 
-#### What it keeps
+#### What it keeps (rule R1)
 
-An explicit allowlist of **codepoint blocks** — not a script query. Script
-queries were the original bug: `\p{Script=Common}` covers CJK punctuation and
-every pictographic emoji, and `\p{Script=Latin}` covers fullwidth letters, so a
+The strip is a **block map**, not a script query. Script queries were the
+original bug: `\p{Script=Common}` covers CJK punctuation and every
+pictographic emoji, and `\p{Script=Latin}` covers fullwidth letters, so a
 script filter leaked exactly the characters this feature exists to remove.
 
-| # | Kept block                    | Range          | Examples                          |
-|---|-------------------------------|----------------|-----------------------------------|
-| 1 | Basic Latin                   | U+0000-U+007F  | `a` `~` space, digits             |
-| 2 | Latin-1 Supplement            | U+00A0-U+00FF  | `é` `ç` `ñ` `ø` `ß` `«»` `±` `×` `÷` |
-| 3 | Latin Extended-A              | U+0100-U+017F  | `ł` `č` `š` `ž` `ā` `Ł` `œ` `Ă`  |
-| 4 | Latin Extended-B              | U+0180-U+024F  | `Ș` `Ő` `ș` `ț` `Ț`              |
-| 5 | General Punctuation (1 of 3)  | U+2000-U+200A  | en/em spaces                      |
-| 6 | General Punctuation (2 of 3)  | U+2010-U+2027  | `—` `–` `…` `“”` `‘’` `•` `′` `″` `†` `‹›` `‰` |
-| 7 | General Punctuation (3 of 3)  | U+2030-U+205E  | `⁃`                               |
+**R1 - three outcomes, and only three:**
 
-**Blocks 2 to 4 are consecutive, so they collapse into a single range
-U+00A0-U+024F** — each block starts at exactly the codepoint after the previous
-one ends. Basic Latin is *not* adjacent to them (the C1 gap separates it), so
-the allowlist is five ranges, not one, with exactly three holes. IPA
-Extensions, Spacing Modifier Letters and Combining Diacritical Marks
-(U+0250-U+036F) continue the run numerically but are **not** kept; see
-[What it removes](#what-it-removes).
+| Codepoint sits in | Has a table row | No table row |
+|-------------------|-----------------|--------------|
+| a block of `punctuation` or `latinExtensions` | mapped to ASCII by the table | **passed through raw** |
+| a block of `symbols`, `frames`, `shapes`, `arrows`, `math`, `emojis` or `technical` | mapped to ASCII by the table | **deleted** |
+| no declared block | - | **deleted** |
 
-#### The two exclusions
+Categories are **whole Unicode blocks, one category per block** - never a
+sub-range, so the keep-set is unambiguous. The keep-set is the blocks of
+`punctuation` and `latinExtensions`, plus the Latin base range U+0000-U+036F
+(Latin-1 Supplement belongs to `latinExtensions` but sits inside that base
+range either way, so the keep-set is unchanged):
 
-The only holes in that set:
+| Kept range | Blocks |
+|------------|--------|
+| U+0000-U+036F | C0 Controls, Basic Latin, Latin-1 Supplement, Latin Extended-A/B, IPA Extensions, Spacing Modifier Letters, Combining Diacritical Marks |
+| U+1D00-U+1EFF | Phonetic Extensions + Supplement, Combining Diacritical Marks Supplement, Latin Extended Additional |
+| U+2000-U+209F | General Punctuation, Superscripts and Subscripts |
+| U+2C60-U+2C7F | Latin Extended-C |
+| U+2E00-U+2E7F | Supplemental Punctuation |
+| U+A720-U+A7FF | Latin Extended-D |
+| U+AB30-U+AB6F | Latin Extended-E |
+| U+FB00-U+FB4F | Alphabetic Presentation Forms |
+| U+FE10-U+FE1F | Vertical Forms |
+| U+FE50-U+FE6F | Small Form Variants |
+| U+FF00-U+FFEF | Halfwidth and Fullwidth Forms |
+| U+10780-U+107BF | Latin Extended-F |
+| U+1DF00-U+1DFFF | Latin Extended-G |
 
-- **U+0080-U+009F — the C1 controls**, the gap between Basic Latin and the
-  Latin blocks. U+0085 NEL is the one that used to corrupt terminal output.
-- **Three runs inside General Punctuation**, so the U+2000-U+206F block is
-  written as three ranges rather than one. The invisible and format characters
-  render as nothing and are actively harmful in a terminal:
-  - U+200B-U+200F — ZWSP, ZWNJ, ZWJ, LRM, RLM
-  - U+2028-U+202F — line and paragraph separators, bidi controls, narrow NBSP
-  - U+205F-U+206F — medium mathematical space, word joiner, invisible
-    operators, bidi isolates
+**Everything else is delete-unless-mapped.** The blocks of `frames`
+(Box Drawing), `shapes` (Block Elements, Geometric Shapes, Geometric Shapes
+Extended, Symbols for Legacy Computing), `arrows` (Arrows, Supplemental
+Arrows-A/B/C, Miscellaneous Symbols and Arrows), `math` (Mathematical
+Operators, Number Forms, Mathematical Alphanumeric Symbols, Supplemental
+Mathematical Operators, Miscellaneous Mathematical Symbols-A/B, Counting Rod
+Numerals, Rumi, Aegean Numbers, Mayan, Kaktovik, Coptic Epact, Common Indic,
+Arabic Mathematical Alphabetic Symbols, Indic Siyaq, Ottoman Siyaq), `symbols`
+(Currency Symbols, Letterlike Symbols, Control Pictures, Optical Character
+Recognition, Enclosed Alphanumerics), `emojis`
+(Miscellaneous Symbols, Miscellaneous Symbols and Pictographs, Transport and
+Map Symbols, Dingbats, Emoticons, Mahjong, Domino, Playing Cards, Enclosed
+Alphanumeric/Ideographic Supplement, Ornamental Dingbats, Alchemical Symbols,
+Supplemental Symbols and Pictographs, Chess Symbols, Symbols and Pictographs
+Extended-A) and `technical` (Miscellaneous Technical) are **not kept**. A
+codepoint there is mapped when a row exists (U+25CF becomes `*`, U+2192
+becomes `>`) and deleted when none does (U+2B50, U+1F7E1, U+2705 are
+deleted; with `emojis: false` every raw emoji is removed).
 
-Everything else is deleted.
+Ownership is exclusive, assigned to the category holding most of a block's
+rows, and a block's rows live in that category's table, so the pinned counts
+also pin ownership: **Letterlike Symbols is `symbols`**, **Miscellaneous
+Technical is `technical`**, **Dingbats is `emojis`**, **Geometric Shapes is
+`shapes`**, **Miscellaneous Symbols and Arrows is `arrows`**, **Latin-1
+Supplement is `latinExtensions`**. `symbols` was carved out of `punctuation`
+and `technical` out of `emojis`; both are translate-or-delete, even though their
+parents are keep families.
+
+Consequences worth stating plainly:
+
+- **The block boundaries are kept whole, C0 and C1 controls included.** U+0085
+  NEL is inside U+0000-U+036F and survives the strip: this is not terminal
+  hardening.
+- **A codepoint in a kept block with no row is passed through raw, never
+  deleted.** That covers General Punctuation's unmapped remainder - ZWSP,
+  ZWNJ, ZWJ, the word joiner, the invisible operators and the bidi isolates - so
+  a zero-width joiner survives even between two deleted neighbours.
+- **A kept block covered only in part keeps its uncovered codepoints.**
+  Combining Diacritical Marks Supplement has 64 codepoints but 35 rows: it is
+  a `latinExtensions` block, so its 29 unmapped codepoints pass through raw.
+  In a non-kept block the same gap is deleted.
+- **Halfwidth and Fullwidth Forms U+FF00-U+FFEF is kept whole**, halfwidth kana
+  U+FF61-U+FF9F included: `U+FF61` maps to `.`, not deleted. There is no
+  sub-block split anywhere in the model.
 
 #### What it removes
 
-- **IPA Extensions, Spacing Modifier Letters and Combining Diacritical Marks**
-  (U+0250-U+036F) — the three blocks that continue the Latin run numerically
-  but are not kept. IPA letters (`ə` `ʃ` `ʔ`) and modifier letters (`ʰ` `ː`)
-  are deleted, not transliterated, and a combining mark is deleted leaving its
-  base: `e` + U+0301 becomes `e`. A precomposed `é` in Latin-1 is untouched.
-- **Every other script** — Greek, Cyrillic, Arabic, Hebrew, CJK, kana, Hangul,
-  Thai, Devanagari, … Greek and Coptic starts at U+0370, immediately above the
-  removed U+0250-U+036F run.
-- **The C1 controls** U+0080-U+009F, as above.
-- **CJK punctuation** (U+3000-U+303F, U+30FB): `、` `。` `「」` `『』` `《》`
-  `〈〉` `【】` `・`, and the ideographic space.
-- **The invisible and format characters of General Punctuation**, as above. This
-  is what removes the last of the emoji residue: an emoji ZWJ sequence like
-  👨‍👩‍👧 is deleted completely, and `⚠️` loses its variation selector U+FE0F,
-  rather than leaving bare zero-width joiners behind.
-- **Emoji and symbols not in an open block.** The emoji table covers 709
-  characters after every `:shortcode:` target was dropped (see
-  [Table sourcing](#table-sourcing-anyascii)). Emoji that only ever mapped to a
-  label — `🚀` `🔥` `✅` `👍` … — are now unmapped, so substitution leaves them
-  and the strip deletes them. The Emoticons, Enclosed Alphanumeric Supplement
-  and Supplemental Symbols and Pictographs blocks stay out for the same reason.
-  With `emojis: false, stripNonLatin: true` *all* raw emoji are removed.
-- **Symbols and operators** outside the kept blocks and outside the 13 open
-  ones — `█` (Block Elements), the shade blocks, the C1 controls — because
-  substitution now maps everything the open blocks contain and the strip takes
-  the rest. Superscript and subscript digits (U+2070, U+2080) are in a later
-  block and go too, unlike U+00B2 `²`, which is in Latin-1 and stays.
-- **Fullwidth and halfwidth forms** U+FF00-U+FFEF — outside both the
-  substitution blocks and the kept blocks, so they are deleted like any other
-  out-of-scope character. `ＡＢＣ` becomes `` (empty), not `ABC`; the block is
-  never folded.
+- **Every other script** - Greek, Cyrillic, Arabic, Hebrew, CJK, kana, Hangul,
+  Thai, Devanagari, ... all of it outside the declared blocks.
+- **Unmapped codepoints in `symbols`, `frames`, `shapes`, `arrows`, `math`,
+  `emojis` and `technical` blocks** - see the rule table above. The tables cover
+  5181 characters across those seven categories; everything there without a row
+  is deleted.
+- **CJK punctuation** (U+3000-U+303F, U+30FB) and undeclared blocks such as
+  U+FE00-U+FE0F (variation selectors): outside the keep-set, so deleted.
+- **The variation selectors** U+FE00-U+FE0F and the emoji format characters
+  outside the declared blocks. An emoji sequence therefore loses its selector,
+  and because a joiner inside General Punctuation is kept (see the rule table),
+  a deleted sequence can leave a bare zero-width joiner behind instead of
+  nothing.
 
 #### What it never touches
 
@@ -195,9 +222,9 @@ model-visible `read` result).
 
 ## Substitution reference
 
-1712 entries across thirteen Unicode blocks in six categories, every value the AnyAscii 0.3.3 replacement verbatim except the `:shortcode:` labels, which are dropped wholesale, and U+2661 (white heart suit), which this fork maps to `<3` so a heart does not become the letter `H`. Each category can be disabled independently; see [Configuration](#configuration). The tables below are exhaustive - every row is a substitution the plugin applies. For provenance and the exclusion rules, see [Table sourcing (AnyAscii)](#table-sourcing-anyascii).
+6596 entries across sixty-four Unicode blocks in nine categories, every value the AnyAscii 0.3.3 replacement verbatim except targets longer than 4 characters and the `:shortcode:` labels, which are dropped wholesale, and U+2661 (white heart suit), which this fork maps to `<3` so a heart does not become the letter `H`. Each category can be disabled independently; see [Configuration](#configuration). The tables below are exhaustive - every row is a substitution the plugin applies. For provenance and the exclusion rules, see [Table sourcing (AnyAscii)](#table-sourcing-anyascii).
 
-### Punctuation (172)
+### Punctuation (258)
 
 | Unicode | Character | ASCII |
 |---------|-----------|-------|
@@ -211,6 +238,31 @@ model-visible `read` result).
 | U+00AB  | « | `<<` |
 | U+00BB  | » | `>>` |
 | U+2022  | • | `*` |
+
+### Symbols (325)
+
+Currency, Letterlike, control-picture, OCR and enclosed-alphanumeric symbols,
+carved out of `punctuation`. Like `frames`, `shapes`, `arrows`, `math`, `emojis`
+and `technical`, `symbols` is **translate-or-delete**: a mapped symbol survives
+as ASCII, an unmapped one is deleted by the strip. These glyphs are not Latin
+prose, so U+20BC MANAT SIGN (no row) is removed rather than passed through.
+
+| Block | Range | Rows |
+|-------|-------|------|
+| Currency Symbols | U+20A0-U+20CF | 32 |
+| Letterlike Symbols | U+2100-U+214F | 80 |
+| Control Pictures | U+2400-U+243F | 42 |
+| Optical Character Recognition | U+2440-U+245F | 11 |
+| Enclosed Alphanumerics | U+2460-U+24FF | 160 |
+
+| Unicode | Character | ASCII |
+|---------|-----------|-------|
+| U+20AC  | EUR | `EUR` |
+| U+2139  | i | `i` |
+| U+2122  | TM | `TM` |
+| U+2400  | NUL | `NUL` |
+| U+2460  | 1 | `1` |
+
 
 ### Frames (128)
 
@@ -227,7 +279,7 @@ model-visible `read` result).
 | U+2550  | ═ | `-` |
 | U+2551  | ║ | `|` |
 
-### Shapes (81)
+### Shapes (459)
 
 | Unicode | Character | ASCII |
 |---------|-----------|-------|
@@ -240,7 +292,7 @@ model-visible `read` result).
 | U+25E2  | ◢ | `/` |
 | U+25E3  | ◣ | `\` |
 
-### Arrows (362)
+### Arrows (642)
 
 | Unicode | Character | ASCII |
 |---------|-----------|-------|
@@ -253,7 +305,7 @@ model-visible `read` result).
 | U+21D4  | ⇔ | `-` |
 | U+21C4  | ⇄ | `=` |
 
-### Math operators (260)
+### Math operators (2176)
 
 | Unicode | Character | ASCII |
 |---------|-----------|-------|
@@ -268,7 +320,7 @@ model-visible `read` result).
 | U+2248  | ≈ | `~` |
 | U+221A  | √ | `sqrt` |
 
-### Emojis and symbols (709)
+### Emojis (1213)
 
 | Unicode | Character | ASCII |
 |---------|-----------|-------|
@@ -286,14 +338,64 @@ tables at all — see [Table sourcing (AnyAscii)](#table-sourcing-anyascii).
 
 See [`src/substitutions.ts`](src/substitutions.ts) for the full list.
 
+### Technical (238)
+
+Miscellaneous Technical, carved out of `emojis`. It inherits the emoji
+behaviour: translate-or-delete, so a codepoint here without a row is deleted
+by the strip.
+
+| Unicode | Character | ASCII |
+|---------|-----------|-------|
+| U+2325  | * | `*` |
+| U+2326  | > | `>` |
+| U+2327  | x | `x` |
+| U+2318  | # | `#` |
+| U+23CE  | < | `<` |
+
+
+### latinExtensions (1157)
+
+Latin blocks *above* the first kept range (U+0000-U+036F), so the letters here
+are outside the strip's Latin keep-set. Each one is transliterated to ASCII
+instead of silently surviving as a non-ASCII glyph:
+
+| Block | Range | Rows |
+|-------|-------|------|
+| Latin-1 Supplement (symbol rows) | U+00A0-U+00FF | 10 |
+| Phonetic Extensions | U+1D00-U+1D7F | 128 |
+| Phonetic Extensions Supplement | U+1D80-U+1DBF | 64 |
+| Combining Diacritical Marks Supplement | U+1DC0-U+1DFF | 35 |
+| Latin Extended Additional | U+1E00-U+1EFF | 256 |
+| Latin Extended-C | U+2C60-U+2C7F | 32 |
+| Latin Extended-D | U+A720-U+A7FF | 199 |
+| Latin Extended-E | U+AB30-U+AB6F | 60 |
+| Latin Extended-F | U+10780-U+107BF | 57 |
+| Latin Extended-G | U+1DF00-U+1DFFF | 37 |
+
+| Unicode | Character | ASCII |
+|---------|-----------|-------|
+| U+1E00  | A | `A` |
+| U+1EC1  | e | `e` |
+| U+1D00  | a | `a` |
+| U+2C60  | L | `L` |
+| U+1DF00 | fng | `fng` |
+| U+FF01  | ! | `!` |
+| U+FF61  | . | `.` |
+| U+FB03  | ffi | `ffi` |
+
+This is also what makes the Vietnamese folding work in practice: `Việt`
+becomes `Viet`. Every block in this category is kept by the strip, so a
+codepoint without a row is passed through raw rather than deleted.
+Halfwidth and Fullwidth Forms is taken **whole**, halfwidth kana
+U+FF61-U+FF9F included: `U+FF61` maps to `.` rather than being removed.
 ### Table sourcing (AnyAscii)
 
 [AnyAscii](https://github.com/anyascii/anyascii) tag **0.3.3** is the source of
-**every substitution value** in the six tables above - WHOLESALE, not a curated
-subset. All 1712 entries are the AnyAscii 0.3.3 replacement verbatim, across the
-13 Unicode blocks the plugin already touched, after every Discord-style
-`:shortcode:` target was dropped, except one local override: U+2661 maps to
-`<3` instead of AnyAscii's `H`. Reproduce with
+**every substitution value** in the seven tables above - WHOLESALE, not a curated
+subset. All 6596 entries are the AnyAscii 0.3.3 replacement verbatim, across the
+64 blocks, after every Discord-style `:shortcode:` target and
+every target longer than 4 characters was dropped, except one local override:
+U+2661 maps to `<3` instead of AnyAscii's `H`. Reproduce with
 `python3 scripts/vendor-anyascii.py` (or verify with `--check`); the vendored
 reference is `vendor/anyascii/table-0.3.3-subset.tsv`, one AnyAscii row per
 mapped codepoint, and `--check` recoups every table value against it. After a
@@ -303,70 +405,101 @@ re-vendor, re-apply the U+2661 override in the tables, the subset TSV, and
 > **Re-vendoring note.** The subset is *not* a straight slice of upstream: it is
 > upstream filtered through the exclusion rules in
 > `scripts/vendor-anyascii.py` (Latin letters, out-of-scope blocks, empty
-> replacements, `:shortcode:` labels). To bump the AnyAscii tag, regenerate the
-> full table, re-filter it with those rules and re-pin `PINNED_SHA256`,
-> `PINNED_COUNTS` and `FULL_TABLE_SHA256/ROWS`; do not copy the raw mapped rows.
+> replacements, `:shortcode:` labels, targets longer than 4 characters). To bump
+> the AnyAscii tag, regenerate the full table, re-filter it with those rules and
+> re-pin `PINNED_SHA256`, `PINNED_COUNTS` and `FULL_TABLE_SHA256/ROWS`; do not
+> copy the raw mapped rows.
 
-Examples of the values this brings in: `→` is now `>` (was `->`), `≠` is `=`
-(was `!=`), `∀` is `V` (was `all`), `↵` is `<` (was a real newline), `◉` is `*`
-(previously deleted), `∫` is `S` (previously deleted), `⇄` is `=`.
+Examples of the values this brings in: a check mark is `v`, a black square is
+`#`, a bullet is `*`, `≠` is `=`, `←` is `<`, `€` is `EUR`, and
+`ᵀ0` is `A`.
 
 #### What is never imported
 
-- **Latin letters (the Latin-1 exception).** U+00A0-U+024F is inside the strip
-  keep-set, so `é` `ł` `ø` `ß` survive the pipeline intact. AnyAscii
-  transliterates them (`é` → `e`), which would corrupt the very text the
-  keep-set preserves, so those entries are excluded. The same exclusion covers
-  the Latin letters of U+0250-U+036F (IPA Extensions, Spacing Modifier
-  Letters): the strip deletes those blocks outright, so transliterating them
-  would leave ASCII residue instead. The only Latin-1 entries in the tables are
-  symbols (`×` `÷` `±` `¬` `«` `»` `·` `¡` `¿` NBSP), never letters.
-- **Blocks outside the 13 open ones.** Emoticons, Enclosed Alphanumeric
-  Supplement, Supplemental Symbols and Pictographs, Currency Symbols, Block
-  Elements, and every script block (Greek, Cyrillic, Arabic, Hebrew, CJK, kana,
-  Hangul, Thai, Devanagari, …) stay unrepresented — no fourteenth block is
-  opened, so a script entry is refused as out-of-scope. AnyAscii's
-  transliteration, its core business, is deliberately ignored.
+- **Latin letters inside the keep-set.** U+00A0-U+036F is kept by the strip, so
+  `é` `ł` `ø` `ß` `ɓ` `ʃ` stay in the pipeline intact.
+  AnyAscii transliterates them (`é` > `e`, `ɓ` > `b`), which would corrupt the
+  very text the keep-set preserves, so those entries are excluded - the whole
+  run, from Latin-1 through the IPA Extensions and Spacing Modifier Letters.
+  The only entries in the tables from that run are ten Latin-1 symbols
+  (NBSP, `¡` `«` `¬` `±` `·` `»` `¿` `×` `÷`),
+  never letters. Latin letters *above* the run are imported: that is exactly
+  the `latinExtensions` category.
+- **Blocks outside the 64 declared ones.** Every script block (Greek, Cyrillic,
+  Arabic, Hebrew, CJK, kana, Hangul, Thai, Devanagari, ...) stays unrepresented
+  - no sixty-fifth block is opened, so a script entry is refused as
+  out-of-scope. AnyAscii's transliteration, its core business, is deliberately
+  ignored for those.
 - **Empty AnyAscii replacements.** Where AnyAscii maps to `""` (ZWSP, emoji
-  modifiers and friends) the strip already deletes the character.
+  modifiers and friends) no row exists; inside a kept block the character is
+  passed through raw, in an emoji block it is deleted.
 - **Discord-style `:shortcode:` labels.** AnyAscii maps many symbols and emoji
   to `:rocket:`, `:thumbsup:`, `:black_large_square:`; those targets are dropped
   wholesale, so the characters are unmapped. The generator rejects any target
   matching `^:[a-z0-9_]+:$`.
+- **Targets longer than 4 characters (rule R2).** A replacement such as
+  `Mercury`, `Neptune`, `Uranus` or the hexagram labels is dropped from both the
+  table and the vendored subset, because a short ASCII target is the whole point
+  of the plugin. 26 rows went this way: U+263F, U+2641, U+2643-U+2647, U+268A-U+268F,
+  U+26E2 and U+2BC9, U+2BD3-U+2BD6, U+2BE0, U+2BE1, U+2BE3-U+2BE7. Their
+  codepoints follow R1 instead: raw inside a kept block, deleted otherwise - the
+  U+2Bxx arrow rows sit in `arrows` and the U+26xx rows in `emojis`, so both are
+  deleted.
 
 #### The assumed conventions
 
-The values are upstream, but two things are this plugin's choice, documented
+The values are upstream, but the placement is this plugin's choice, documented
 rather than silent:
 
-- **Dropping `:shortcode:` labels.** Instead of passing Discord/Slack shortcodes
-  through as ASCII, every `:label:` target is refused (same list as the
-  exclusion rule above).
-- **Category placement of wholesale entries follows a block map**: General
-  Punctuation + Letterlike Symbols → `punctuation`; Box Drawing → `frames`;
-  Geometric Shapes → `shapes`; Arrows + Miscellaneous Symbols and Arrows →
-  `arrows`; Mathematical Operators → `math`; Dingbats + Miscellaneous Symbols +
-  Miscellaneous Symbols and Pictographs + Miscellaneous Technical + Transport and
-  Map → `emojis`.
+- **Dropping `:shortcode:` labels and over-long targets.** Instead of passing
+  Discord/Slack shortcodes or `Mercury`-style names through as ASCII, every
+  `:label:` target and every target longer than 4 characters is refused (same
+  rules as above).
+- **Category placement follows a block map.** Each category owns whole blocks:
+  `punctuation` = General Punctuation, Superscripts and Subscripts,
+  Supplemental Punctuation, Vertical Forms, Small Form Variants (5 blocks); `symbols` = Currency Symbols, Letterlike Symbols, Control
+  Pictures, Optical Character Recognition, Enclosed Alphanumerics (5 blocks);
+  `frames` = Box Drawing; `shapes` = Block Elements, Geometric Shapes,
+  Geometric Shapes Extended, Symbols for Legacy Computing; `arrows` = Arrows,
+  Supplemental Arrows-A/B/C, Miscellaneous Symbols and Arrows; `math` =
+  Mathematical Operators, Number Forms, Mathematical Alphanumeric Symbols,
+  Supplemental Mathematical Operators, Miscellaneous Mathematical Symbols-A/B,
+  Counting Rod Numerals, Rumi Numeral Symbols, Aegean Numbers, Mayan Numerals,
+  Kaktovik Numerals, Coptic Epact Numbers, Common Indic Number Forms, Arabic
+  Mathematical Alphabetic Symbols, Indic Siyaq Numbers, Ottoman Siyaq Numbers
+  (16 blocks); `emojis` = Miscellaneous Symbols, Miscellaneous Symbols and
+  Pictographs, Transport and Map Symbols, Dingbats, Emoticons, Mahjong Tiles,
+  Domino Tiles, Playing Cards, Enclosed Alphanumeric Supplement, Enclosed
+  Ideographic Supplement, Ornamental Dingbats, Alchemical Symbols, Supplemental
+  Symbols and Pictographs, Chess Symbols, Symbols and Pictographs Extended-A
+  (15 blocks); `technical` = Miscellaneous Technical; `latinExtensions` =
+  Latin-1 Supplement, the nine Latin blocks above U+036F, Alphabetic Presentation
+  Forms and Halfwidth and Fullwidth Forms (12 blocks). That is 64 blocks, one owner each. No block
+  belongs to two categories: it goes to the category holding most of its rows,
+  so Letterlike Symbols is `symbols` and Miscellaneous Technical is
+  `technical`.
 - **`frames` and `shapes` are a split**, not a source: Box Drawing and
   Geometric Shapes got their own flags (both default `true`) so ASCII-art frames
-  and geometric marks can be kept or dropped independently. The block set stays
-  at 13.
+  and geometric marks can be kept or dropped independently. The block set is 64
+  blocks, 62 of them with rows.
 
-Realistic consequence, stated plainly: the appearance-based symbols (`◉` `◆`)
-still collapse to their ASCII approximation, and every emoji whose only upstream
+Realistic consequence, stated plainly: the appearance-based symbols still
+collapse to their ASCII approximation (`√` becomes `sqrt`, `≠` becomes
+`=`, `●` becomes `*`), and every emoji whose only upstream
 value was a label is absent from the tables entirely, so the strip deletes it.
 That is the trade of sourcing wholesale instead of curating glyph by glyph.
 
-Pinned input is `vendor/anyascii/table-0.3.3-subset.tsv` — the mapped
-non-`:shortcode:` rows of the AnyAscii tag 0.3.3 table (full table: 123799 rows,
+Pinned input is `vendor/anyascii/table-0.3.3-subset.tsv` - the 6596 mapped rows
+of the AnyAscii tag 0.3.3 table that survive R1/R2/R3 (full table: 123799 rows,
 SHA-256 63d405125a149ed646b6f932be96414e2db4b9ff5c3cb1fac49f6386a6fb1fa9, not
-checked in; identity pinned in `scripts/vendor-anyascii.py`). The subset file is
-SHA-256 verified on every run. The generator fails on any drift: subset hash change, a target that no
-longer matches the subset, a spelling that decodes elsewhere, a non-ASCII target,
-a duplicate key, a scope violation (<2 entries per block, unknown block,
-13-block drift), a Latin letter, a `:shortcode:` label, or any
-subset row left uncurated (completeness).
+checked in; identity pinned in `scripts/vendor-anyascii.py`; subset SHA-256
+aedf38c852e188dc17ee59d1b45126698b43459f6fda72f8285729f027a5ac6e). The subset
+file is SHA-256 verified on every run. The generator fails on any drift: subset
+hash change, a target that no longer matches the subset, a spelling that decodes
+elsewhere, a non-ASCII target, a target longer than 4 characters, a duplicate
+key, a scope violation (<2 entries per block, unknown block, 64-block drift), a
+Latin letter, a `:shortcode:` label, or any subset row left uncurated
+(completeness).
 
 Licence: AnyAscii is **ISC** (Hunter WB) — see `LICENSE.anyascii`. The plugin
 itself stays **MIT** (see `LICENSE`).
@@ -375,15 +508,15 @@ itself stays **MIT** (see `LICENSE`).
 
 The tables are filled block by block, never opened for a new one: a block is
 only ever represented with two or more entries, or not at all. WHOLESALE
-saturates the 13 blocks that were already in play without opening a fourteenth,
-which is why Emoticons, Enclosed Alphanumeric Supplement, Supplemental Symbols
-and Pictographs and Currency Symbols remain absent. The generator enforces both
-the 13-block set and the ≥2-per-block invariant on every run.
+saturates the 64 declared blocks without opening a sixty-fifth. Emoticons
+and Symbols and Pictographs Extended-A are declared but hold no row, because
+every upstream target there is a `:shortcode:` label; their codepoints are
+deleted by the strip (they are `emojis` blocks, not kept).
 
 What is absent is absent because it is *excluded* (see
 [What is never imported](#what-is-never-imported)), not overlooked. There is no
-hand-picked "ambiguous, so refused" list: `∓` `∛` `⊗` `◉` and the
-appearance-based symbols map to their AnyAscii forms.
+hand-picked "ambiguous, so refused" list: the appearance-based symbols map to
+their AnyAscii forms wherever the target fits in 4 characters.
 
 See [`src/substitutions.ts`](src/substitutions.ts) for the authoritative list.
 
@@ -446,9 +579,9 @@ the rewrite actually reaches is narrower than the registration:
 
 - assistant **`text` parts** and provider **`compaction` content parts**
   (`type: "compaction"`) in the outgoing transcript are rewritten, so what the
-  model receives on later turns from those fields is ASCII (and `stripNonLatin`
-  applies). The fallback `<conversation-checkpoint>` summary replays as a user
-  text message and is left raw;
+  model receives on later turns from those fields is substituted, and stripped
+  further when `stripNonLatin` is on. The fallback `<conversation-checkpoint>`
+  summary replays as a user text message and is left raw;
 - **titles are left raw.** The `title` request is a single `user` message, built
   from the user's own language; rewriting it would neither match the
   assistant-text filter nor be desirable;

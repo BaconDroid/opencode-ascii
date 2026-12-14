@@ -182,7 +182,8 @@ describe("session.hook('context')", () => {
 
   it("returns no hooks when every category is off and stripping is off", async () => {
     const hooks = await setup({
-      punctuation: false, frames: false, shapes: false, arrows: false, math: false, emojis: false, stripNonLatin: false,
+      punctuation: false, symbols: false, frames: false, shapes: false, arrows: false, math: false, emojis: false,
+      technical: false, latinExtensions: false, stripNonLatin: false,
     });
     expect(hooks.context).toBeUndefined();
     expect(hooks.compaction).toBeUndefined();
@@ -303,15 +304,15 @@ describe("tool.hook('execute.after')", () => {
     ]);
   });
 
-  it("strips scripts, emoji and fullwidth forms when stripNonLatin is on", async () => {
+  it("strips scripts and emoji, transliterating the fullwidth fragments", async () => {
     const hooks = await setup({ stripNonLatin: true });
-    const event = completed("deployed ✓ but 🧠 leaked ＡＢＣ", [
-      { type: "text", text: "deployed ✓ but 🧠 leaked ＡＢＣ" },
+    const event = completed("deployed ✓ but 🧠 leaked ＡＢＣ ！", [
+      { type: "text", text: "deployed ✓ but 🧠 leaked ＡＢＣ ！" },
     ]);
     await hooks["execute.after"](event);
-    expect((event.result.content as Array<{ text: string }>)[0].text).toBe("deployed v but  leaked ");
+    expect((event.result.content as Array<{ text: string }>)[0].text).toBe("deployed v but  leaked ABC !");
     // The declared output value is never rewritten, only the model-visible content.
-    expect(event.result.output).toBe("deployed ✓ but 🧠 leaked ＡＢＣ");
+    expect(event.result.output).toBe("deployed ✓ but 🧠 leaked ＡＢＣ ！");
   });
 
   it("leaves output untouched by default", async () => {
@@ -363,7 +364,8 @@ describe("stripNonLatin scope", () => {
 
   it("strips when every substitution category is off", async () => {
     const hooks = await setup({
-      punctuation: false, frames: false, shapes: false, arrows: false, math: false, emojis: false, stripNonLatin: true,
+      punctuation: false, symbols: false, frames: false, shapes: false, arrows: false, math: false, emojis: false,
+      technical: false, latinExtensions: false, stripNonLatin: true,
     });
     expect(await text(hooks, "plain ✓ 世界")).toBe("plain  ");
   });
@@ -405,7 +407,11 @@ describe("createRewriter", () => {
   });
 
   it("reports when nothing is enabled", () => {
-    expect(createRewriter({ punctuation: false, frames: false, shapes: false, arrows: false, math: false, emojis: false }).enabled).toBe(false);
+    const ALL_OFF = {
+      punctuation: false, symbols: false, frames: false, shapes: false, arrows: false, math: false, emojis: false,
+      technical: false, latinExtensions: false,
+    };
+    expect(createRewriter(ALL_OFF).enabled).toBe(false);
     expect(createRewriter({ stripNonLatin: true }).enabled).toBe(true);
   });
 });

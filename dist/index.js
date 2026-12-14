@@ -2,11 +2,14 @@ import { Plugin } from "@opencode/plugin";
 import { buildSubstitutions, buildRegex, applySubstitutions, stripNonLatinChars, } from "./substitutions";
 const BOOLEAN_KEYS = [
     "punctuation",
+    "symbols",
     "frames",
     "shapes",
     "arrows",
     "math",
     "emojis",
+    "technical",
+    "latinExtensions",
     "stripNonLatin",
 ];
 /** Narrow the host's loose options record to the recognised boolean keys. */

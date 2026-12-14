@@ -12,11 +12,14 @@ export type AsciiPluginInput = Record<string, unknown>;
 
 const BOOLEAN_KEYS = [
   "punctuation",
+  "symbols",
   "frames",
   "shapes",
   "arrows",
   "math",
   "emojis",
+  "technical",
+  "latinExtensions",
   "stripNonLatin",
 ] as const;
 

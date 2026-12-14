@@ -7,8 +7,8 @@ itself stays MIT (see LICENSE); the upstream attribution lives in
 LICENSE.anyascii and in the README section "Table sourcing (AnyAscii)".
 
 Pinned input:
-  vendor/anyascii/table-0.3.3-subset.tsv   the 1712 mapped non-:shortcode:
-      rows of AnyAscii tag 0.3.3, verified by SHA-256 below. This file is the
+  vendor/anyascii/table-0.3.3-subset.tsv   the 6596 mapped rows of AnyAscii
+      tag 0.3.3 that survive the rules below, verified by SHA-256 below. This file is the
       vendored reference: --check recoups every table value against it.
 
 Provenance, recorded (not verified — the file is not checked in):
@@ -28,26 +28,54 @@ FULL_TABLE_SHA256/ROWS in this file; do not copy the raw mapped rows. The
 shortcode filter is `^:[a-z0-9_]+:$` against the replacement value.
 
 Exclusion rules — a table entry is NEVER accepted when:
-  1. it transliterates Latin (anything in U+00A0-U+036F; mapping e.g.
-     `e` -> `e` would corrupt accented text),
-  2. its block is outside the 13 already open (no block is ever opened;
-     see the scope guardrail in tests/substitutions.test.ts),
+  1. it transliterates a Latin letter: U+00A0-U+036F is inside the keep-set
+     and passes through raw, so a mapping like `é` -> `e` would corrupt the
+     very text the keep-set preserves. The only rows from that run are the ten
+     curated Latin-1 symbol rows (U+00A0, U+00A1, U+00AB, U+00AC, U+00B1,
+     U+00B7, U+00BB, U+00BF, U+00D7, U+00F7);
+  2. its codepoint is in none of the blocks declared in CATEGORY_BLOCKS - and
+     no block is ever opened beyond those lists. Each block belongs to exactly
+     one category, assigned by the row majority, so the keep-set is
+     unambiguous;
   3. its AnyAscii replacement is the empty string (there is nothing to map),
   4. its AnyAscii replacement is a Discord-style :shortcode: label
-     (`^:[a-z0-9_]+:$`) — dropped wholesale, not transliterated.
+     (`^:[a-z0-9_]+:$`) — dropped wholesale, not transliterated,
+  5. its AnyAscii replacement is longer than MAX_TARGET_CHARS (4) — dropped
+     from the tables and from the subset. The character then falls back to
+     raw pass-through inside the keep-set (rule R1 of the strip) or to
+     deletion outside it. `Mercury`, `Neptune` and the other planet and
+     hexagram labels are dropped this way.
 
-  Rule 2 subsumes scripts: no script block (Greek, Cyrillic, Arabic, Hebrew,
-  CJK, kana, Hangul, Thai, Devanagari, ...) is among the 13 open ones, so a
-  script entry is refused as an out-of-scope block. The currency sign, emoji
-  blocks and every other unopened block are refused the same way — no per-block
-  carve-out is needed. This script asserts every rule on every run.
+  Rule 2 subsumes scripts: no declared block covers a script block (Greek,
+  Cyrillic, Arabic, Hebrew, CJK, kana, Hangul, Thai, Devanagari, ...), so a
+  script entry is refused as outside every declared block. The currency sign,
+  the emoji-only blocks and every other undeclared block are refused the same
+  way. This script asserts every rule on every run, including that no block is
+  claimed by two categories.
 
-  Category placement is pinned by count only (see PINNED_COUNTS): General
-  Punctuation + Letterlike Symbols in punctuation, Box Drawing in frames,
-  Geometric Shapes in shapes, Arrows + Miscellaneous Symbols and Arrows in
-  arrows, Mathematical Operators in math, and Dingbats + Miscellaneous
-  Symbols + Miscellaneous Symbols and Pictographs + Miscellaneous Technical
-  + Transport and Map in emojis.
+  Category placement is pinned by count only (see PINNED_COUNTS) and declared by
+  CATEGORY_BLOCKS: whole blocks, one category each, assigned by the category
+  holding most of a block's rows. A block's rows live in that category's table,
+  so the pinned counts also pin ownership, and the validator rejects a row that
+  sits outside its block's category. `symbols` was carved out of `punctuation`
+  (Currency, Letterlike, Control Pictures, OCR, Enclosed Alphanumerics) and
+  `technical` out of `emojis` (Miscellaneous Technical); both are
+  translate-or-delete in the strip, unlike their former parents.
+
+  The strip's keep-set (R1 in src/substitutions.ts) is the blocks of
+  `punctuation` and `latinExtensions`, plus U+0000-U+036F. Latin-1 Supplement
+  belongs to `latinExtensions`, but it sits inside that base range either way,
+  so the keep-set is unchanged. A codepoint in the keep-set without a row passes
+  through raw; a codepoint in the blocks of `symbols`, `frames`, `shapes`,
+  `arrows`, `math`, `emojis` and `technical` without a row is deleted; anything
+  outside every declared block is deleted. Emoticons and
+  Symbols and Pictographs Extended-A hold no usable row - every upstream target
+  there is a :shortcode: label - so they are listed in EMPTY_BLOCKS and their
+  codepoints are deleted.
+
+  Halfwidth and Fullwidth Forms U+FF00-U+FFEF belongs wholly to latinExtensions,
+  kana U+FF61-U+FF9F included (U+FF61 maps to `.`). There is no sub-block split:
+  a category takes a block or it does not.
 
 Assumed (documented, not upstream): dropping every :shortcode: label, the
 category placement above, and the frames/shapes split itself.
@@ -64,8 +92,11 @@ Usage:
 
 Exit status is non-zero on any verification failure: subset hash drift, a
 per-category count drift, a spelling that decodes elsewhere, a non-ASCII
-target, a duplicate key, a scope violation (<2 entries per block, unknown
-block, 13-block drift), a Latin letter, a :shortcode: label (rule 4), a
+target, a duplicate key, a scope violation (<2 entries per block, a declared
+block with no rows, a row outside every declared block, a block claimed twice),
+a Latin letter, a
+:shortcode: label (rule 4), a
+target longer than MAX_TARGET_CHARS (rule 5), a
 table value that differs from the subset row,
 or a subset row missing from the tables (completeness: every subset row must
 be curated).
@@ -84,107 +115,160 @@ TABLE = ROOT / "vendor" / "anyascii" / "table-0.3.3-subset.tsv"
 OUTPUT = ROOT / "src" / "substitutions.ts"
 
 PINNED_TAG = "0.3.3"
-PINNED_SHA256 = "f6343c69780484bb93ec90a29c3fa6105ff2d709f3388deaa34b04e23f7b3b0c"
+PINNED_SHA256 = "aedf38c852e188dc17ee59d1b45126698b43459f6fda72f8285729f027a5ac6e"
 FULL_TABLE_SHA256 = "63d405125a149ed646b6f932be96414e2db4b9ff5c3cb1fac49f6386a6fb1fa9"
 FULL_TABLE_ROWS = 123799
 
-ORDER = ["punctuation", "frames", "shapes", "arrows", "math", "emojis"]
+ORDER = [
+    "punctuation",
+    "symbols",
+    "frames",
+    "shapes",
+    "arrows",
+    "math",
+    "emojis",
+    "technical",
+    "latinExtensions",
+]
 EXPORT_OF = {
     "punctuation": "PUNCTUATION",
+    "symbols": "SYMBOLS",
     "frames": "FRAMES",
     "shapes": "SHAPES",
     "arrows": "ARROWS",
     "math": "MATH",
     "emojis": "EMOJIS",
+    "technical": "TECHNICAL",
+    "latinExtensions": "LATIN_EXTENSIONS",
 }
 PINNED_COUNTS = {
-    "punctuation": 172,
+    "punctuation": 258,
+    "symbols": 325,
     "frames": 128,
-    "shapes": 81,
-    "arrows": 362,
-    "math": 260,
-    "emojis": 709,
+    "shapes": 459,
+    "arrows": 642,
+    "math": 2176,
+    "emojis": 1213,
+    "technical": 238,
+    "latinExtensions": 1157,
 }
 
-# Rule 6: Discord-style label targets are dropped wholesale, never curated.
+# Rule 4: Discord-style label targets are dropped wholesale, never curated.
+# Rule 5: a target longer than MAX_TARGET_CHARS is dropped the same way.
+MAX_TARGET_CHARS = 4
 SHORTCODE = re.compile(r":[a-z0-9_]+:")
 
-# The 13 open blocks. Nothing outside this set may appear in the tables.
-OPEN_BLOCKS = {
-    "Arrows",
-    "Box Drawing",
-    "Dingbats",
-    "General Punctuation",
-    "Geometric Shapes",
-    "Latin-1 Supplement",
-    "Letterlike Symbols",
-    "Mathematical Operators",
-    "Miscellaneous Symbols",
-    "Miscellaneous Symbols and Arrows",
-    "Miscellaneous Symbols and Pictographs",
-    "Miscellaneous Technical",
-    "Transport and Map",
+# Every category is a set of WHOLE Unicode blocks, and each block belongs to
+# exactly one category. Ownership follows the row majority, and a block's rows
+# live in that category's table - so `pinned counts` also pin the owner.
+#
+# `symbols` (Letterlike, Enclosed Alphanumerics, Currency, Control Pictures,
+# OCR) and `technical` (Miscellaneous Technical) are translate-or-delete: an
+# unmapped codepoint there is deleted by the strip, not passed through raw.
+#
+# Block names and bounds are checked against Blocks-18.0.0.txt.
+CATEGORY_BLOCKS: dict[str, list[tuple[str, int, int]]] = {
+    "punctuation": [
+        ("General Punctuation", 0x2000, 0x206F),
+        ("Superscripts and Subscripts", 0x2070, 0x209F),
+        ("Supplemental Punctuation", 0x2E00, 0x2E7F),
+        ("Vertical Forms", 0xFE10, 0xFE1F),
+        ("Small Form Variants", 0xFE50, 0xFE6F),
+    ],
+    "symbols": [
+        ("Currency Symbols", 0x20A0, 0x20CF),
+        ("Letterlike Symbols", 0x2100, 0x214F),
+        ("Control Pictures", 0x2400, 0x243F),
+        ("Optical Character Recognition", 0x2440, 0x245F),
+        ("Enclosed Alphanumerics", 0x2460, 0x24FF),
+    ],
+    "frames": [
+        ("Box Drawing", 0x2500, 0x257F),
+    ],
+    "shapes": [
+        ("Block Elements", 0x2580, 0x259F),
+        ("Geometric Shapes", 0x25A0, 0x25FF),
+        ("Geometric Shapes Extended", 0x1F780, 0x1F7FF),
+        ("Symbols for Legacy Computing", 0x1FB00, 0x1FBFF),
+    ],
+    "arrows": [
+        ("Arrows", 0x2190, 0x21FF),
+        ("Supplemental Arrows-A", 0x27F0, 0x27FF),
+        ("Supplemental Arrows-B", 0x2900, 0x297F),
+        ("Supplemental Arrows-C", 0x1F800, 0x1F8FF),
+        ("Miscellaneous Symbols and Arrows", 0x2B00, 0x2BFF),
+    ],
+    "math": [
+        ("Mathematical Operators", 0x2200, 0x22FF),
+        ("Number Forms", 0x2150, 0x218F),
+        ("Mathematical Alphanumeric Symbols", 0x1D400, 0x1D7FF),
+        ("Supplemental Mathematical Operators", 0x2A00, 0x2AFF),
+        ("Miscellaneous Mathematical Symbols-A", 0x27C0, 0x27EF),
+        ("Miscellaneous Mathematical Symbols-B", 0x2980, 0x29FF),
+        ("Counting Rod Numerals", 0x1D360, 0x1D37F),
+        ("Rumi Numeral Symbols", 0x10E60, 0x10E7F),
+        ("Aegean Numbers", 0x10100, 0x1013F),
+        ("Mayan Numerals", 0x1D2E0, 0x1D2FF),
+        ("Kaktovik Numerals", 0x1D2C0, 0x1D2DF),
+        ("Coptic Epact Numbers", 0x102E0, 0x102FF),
+        ("Common Indic Number Forms", 0xA830, 0xA83F),
+        ("Arabic Mathematical Alphabetic Symbols", 0x1EE00, 0x1EEFF),
+        ("Indic Siyaq Numbers", 0x1EC70, 0x1ECBF),
+        ("Ottoman Siyaq Numbers", 0x1ED00, 0x1ED4F),
+    ],
+    "emojis": [
+        ("Miscellaneous Symbols", 0x2600, 0x26FF),
+        ("Miscellaneous Symbols and Pictographs", 0x1F300, 0x1F5FF),
+        ("Transport and Map Symbols", 0x1F680, 0x1F6FF),
+        ("Dingbats", 0x2700, 0x27BF),
+        ("Emoticons", 0x1F600, 0x1F64F),
+        ("Mahjong Tiles", 0x1F000, 0x1F02F),
+        ("Domino Tiles", 0x1F030, 0x1F09F),
+        ("Playing Cards", 0x1F0A0, 0x1F0FF),
+        ("Enclosed Alphanumeric Supplement", 0x1F100, 0x1F1FF),
+        ("Enclosed Ideographic Supplement", 0x1F200, 0x1F2FF),
+        ("Ornamental Dingbats", 0x1F650, 0x1F67F),
+        ("Alchemical Symbols", 0x1F700, 0x1F77F),
+        ("Supplemental Symbols and Pictographs", 0x1F900, 0x1F9FF),
+        ("Chess Symbols", 0x1FA00, 0x1FA6F),
+        ("Symbols and Pictographs Extended-A", 0x1FA70, 0x1FAFF),
+    ],
+    "technical": [
+        ("Miscellaneous Technical", 0x2300, 0x23FF),
+    ],
+    "latinExtensions": [
+        ("Latin-1 Supplement", 0x0080, 0x00FF),
+        ("Phonetic Extensions", 0x1D00, 0x1D7F),
+        ("Phonetic Extensions Supplement", 0x1D80, 0x1DBF),
+        ("Combining Diacritical Marks Supplement", 0x1DC0, 0x1DFF),
+        ("Latin Extended Additional", 0x1E00, 0x1EFF),
+        ("Latin Extended-C", 0x2C60, 0x2C7F),
+        ("Latin Extended-D", 0xA720, 0xA7FF),
+        ("Latin Extended-E", 0xAB30, 0xAB6F),
+        ("Latin Extended-F", 0x10780, 0x107BF),
+        ("Latin Extended-G", 0x1DF00, 0x1DFFF),
+        ("Alphabetic Presentation Forms", 0xFB00, 0xFB4F),
+        ("Halfwidth and Fullwidth Forms", 0xFF00, 0xFFEF),
+    ],
 }
 
-UNICODE_BLOCKS = [
-    (0x0000, 0x007F, "Basic Latin"),
-    (0x0080, 0x00FF, "Latin-1 Supplement"),
-    (0x0100, 0x017F, "Latin Extended-A"),
-    (0x0180, 0x024F, "Latin Extended-B"),
-    (0x0250, 0x02AF, "IPA Extensions"),
-    (0x02B0, 0x02FF, "Spacing Modifier Letters"),
-    (0x0300, 0x036F, "Combining Diacritical Marks"),
-    (0x0370, 0x03FF, "Greek and Coptic"),
-    (0x0400, 0x04FF, "Cyrillic"),
-    (0x0590, 0x05FF, "Hebrew"),
-    (0x0600, 0x06FF, "Arabic"),
-    (0x2000, 0x206F, "General Punctuation"),
-    (0x2070, 0x209F, "Superscripts and Subscripts"),
-    (0x20A0, 0x20CF, "Currency Symbols"),
-    (0x20D0, 0x20FF, "Combining Diacritical Marks for Symbols"),
-    (0x2100, 0x214F, "Letterlike Symbols"),
-    (0x2150, 0x218F, "Number Forms"),
-    (0x2190, 0x21FF, "Arrows"),
-    (0x2200, 0x22FF, "Mathematical Operators"),
-    (0x2300, 0x23FF, "Miscellaneous Technical"),
-    (0x2400, 0x243F, "Control Pictures"),
-    (0x2440, 0x245F, "Optical Character Recognition"),
-    (0x2460, 0x24FF, "Enclosed Alphanumerics"),
-    (0x2500, 0x257F, "Box Drawing"),
-    (0x2580, 0x259F, "Block Elements"),
-    (0x25A0, 0x25FF, "Geometric Shapes"),
-    (0x2600, 0x26FF, "Miscellaneous Symbols"),
-    (0x2700, 0x27BF, "Dingbats"),
-    (0x27C0, 0x27EF, "Miscellaneous Math Symbols-A"),
-    (0x27F0, 0x27FF, "Supplemental Arrows-A"),
-    (0x2800, 0x28FF, "Braille Patterns"),
-    (0x2900, 0x297F, "Supplemental Arrows-B"),
-    (0x2980, 0x29FF, "Miscellaneous Math Symbols-B"),
-    (0x2A00, 0x2AFF, "Supplemental Math Operators"),
-    (0x2B00, 0x2BFF, "Miscellaneous Symbols and Arrows"),
-    (0x1F000, 0x1F02F, "Mahjong Tiles"),
-    (0x1F0A0, 0x1F0FF, "Playing Cards"),
-    (0x1F100, 0x1F1FF, "Enclosed Alphanumeric Supplement"),
-    (0x1F200, 0x1F2FF, "Enclosed Ideographic Supplement"),
-    (0x1F300, 0x1F5FF, "Miscellaneous Symbols and Pictographs"),
-    (0x1F600, 0x1F64F, "Emoticons"),
-    (0x1F650, 0x1F67F, "Ornamental Dingbats"),
-    (0x1F680, 0x1F6FF, "Transport and Map"),
-    (0x1F700, 0x1F77F, "Alchemical Symbols"),
-    (0x1F780, 0x1F7FF, "Geometric Shapes Extended"),
-    (0x1F800, 0x1F8FF, "Supplemental Arrows-C"),
-    (0x1F900, 0x1F9FF, "Supplemental Symbols and Pictographs"),
-    (0x1FA00, 0x1FA6F, "Chess Symbols"),
-    (0x1FA70, 0x1FAFF, "Symbols and Pictographs Extended-A"),
-]
+# Declared blocks that hold no row upstream: every target there is a
+# :shortcode: label. Listed so the >=2-rows-per-block guard can exempt them.
+EMPTY_BLOCKS = {"Emoticons", "Symbols and Pictographs Extended-A"}
 
 
-def block_of(cp: int) -> str:
-    for lo, hi, name in UNICODE_BLOCKS:
-        if lo <= cp <= hi:
-            return name
-    return f"unlisted (U+{cp:04X})"
+def blocks_of(cp: int) -> list[tuple[str, str]]:
+    return [
+        (cat, name)
+        for cat in ORDER
+        for name, lo, hi in CATEGORY_BLOCKS[cat]
+        if lo <= cp <= hi
+    ]
 
+
+def block_name(cp: int) -> str:
+    found = blocks_of(cp)
+    return found[0][1] if found else f"unlisted (U+{cp:04X})"
 
 def ts_decode(body: str) -> str:
     """Decode a TS string-literal body (no surrounding quotes)."""
@@ -281,11 +365,17 @@ def main(check_only: bool) -> None:
             "subset still holds :shortcode: rows (rule 4): "
             + ", ".join(f"U+{cp:04X}" for cp in short_rows[:20])
         )
+    long_rows = sorted(cp for cp, v in table.items() if len(v) > MAX_TARGET_CHARS)
+    if long_rows:
+        errors.append(
+            f"subset still holds targets longer than {MAX_TARGET_CHARS} (rule 5): "
+            + ", ".join(f"U+{cp:04X}" for cp in long_rows[:20])
+        )
 
     text = OUTPUT.read_text(encoding="utf-8")
     lines = text.split("\n")
 
-    found_exports = re.findall(r"^export const (\w+):", text, re.M)
+    found_exports = re.findall(r"^export const (\w+): Array<\[string, string\]> =", text, re.M)
     if found_exports != [EXPORT_OF[c] for c in ORDER]:
         errors.append(
             f"export order drifted: {found_exports} != "
@@ -344,6 +434,11 @@ def main(check_only: bool) -> None:
                 continue
             if not re.fullmatch(r"[\x20-\x7E]*", target):
                 errors.append(f"U+{cp:04X}: non-ASCII target {target!r}")
+            if len(target) > MAX_TARGET_CHARS:
+                errors.append(
+                    f"U+{cp:04X}: target {target!r} is longer than "
+                    f"MAX_TARGET_CHARS ({MAX_TARGET_CHARS}) - rule 5"
+                )
             if '"' in target and q == '"':
                 errors.append(f"U+{cp:04X}: bare quote in double-quoted target")
             # 3. wholesale proof: the value equals the subset row verbatim
@@ -365,16 +460,23 @@ def main(check_only: bool) -> None:
                     out_lines[idx] = new_line
                     synced += 1
                     target = actual
-            # 3. no duplicate key, block in scope, never Latin, no :shortcode:
+            # 3. no duplicate key, inside a declared range, never Latin, no
+            # :shortcode: - membership is the range test, not a block lookup
             if cp in seen:
                 errors.append(
                     f"U+{cp:04X}: duplicate of {seen[cp]} (last writer would win)"
                 )
             seen[cp] = name
-            blk = block_of(cp)
-            per_block[blk] = per_block.get(blk, 0) + 1
-            if blk not in OPEN_BLOCKS:
-                errors.append(f"U+{cp:04X}: opens a new block ({blk})")
+            hits = blocks_of(cp)
+            if not hits:
+                errors.append(f"U+{cp:04X}: outside every declared block")
+            elif hits[0][0] != cat:
+                errors.append(
+                    f"U+{cp:04X}: in {hits[0][0]}'s block ({hits[0][1]}) but "
+                    f"curated in {cat}"
+                )
+            for _, block_label in hits:
+                per_block[block_label] = per_block.get(block_label, 0) + 1
             if 0x00A0 <= cp <= 0x036F and unicodedata.category(chr(cp)).startswith("L"):
                 errors.append(f"U+{cp:04X}: transliterates a Latin letter")
             if SHORTCODE.fullmatch(target):
@@ -386,12 +488,20 @@ def main(check_only: bool) -> None:
                 f"{name}: {n} entries != pinned {PINNED_COUNTS[cat]}"
             )
 
-    if set(per_block) != OPEN_BLOCKS:
-        errors.append(
-            f"block scope drift: {sorted(set(per_block) ^ OPEN_BLOCKS)} "
-            f"(pinned at the 13 open blocks)"
-        )
-    thin = sorted(b for b, n in per_block.items() if n < 2)
+    declared = {name for cat in ORDER for name, _, _ in CATEGORY_BLOCKS[cat]}
+    duplicate = sorted(
+        name for name in declared
+        if sum(1 for cat in ORDER for n, _, _ in CATEGORY_BLOCKS[cat] if n == name) > 1
+    )
+    if duplicate:
+        errors.append(f"blocks claimed by two categories: {duplicate}")
+    unfilled = sorted(declared - set(per_block) - EMPTY_BLOCKS)
+    if unfilled:
+        errors.append(f"declared blocks with no rows: {unfilled}")
+    stray = sorted(set(per_block) - declared)
+    if stray:
+        errors.append(f"rows counted in undeclared blocks: {stray}")
+    thin = sorted(label for label, n in per_block.items() if n < 2)
     if thin:
         errors.append(f"blocks with a single entry (needs >= 2): {thin}")
 
@@ -412,7 +522,10 @@ def main(check_only: bool) -> None:
         + " ".join(f"{c}={counts[c]}" for c in ORDER)
         + f" total={total}"
     )
-    print(f"blocks: {len(per_block)} (min entries per block: {min(per_block.values())})")
+    print(
+        f"blocks: {len(declared)} declared, {len(per_block)} with rows "
+        f"(min entries per block: {min(per_block.values())})"
+    )
     print("subset rows curated: "
           f"{len(table) - len(missing)}/{len(table)}")
 
